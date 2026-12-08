@@ -1,6 +1,7 @@
 // ui/components/RecentList.tsx
 import { clusterColor } from '../styles/clusterColors';
 import type { RecentPage } from '../../storage/pagesRepository';
+import { sendMessage } from '../../messaging/messageTypes';
 
 interface RecentListProps {
   pages: RecentPage[];
@@ -46,7 +47,15 @@ export function RecentList({ pages, loading, hasMore, onLoadMore }: RecentListPr
 
 function RecentRow({ page }: { page: RecentPage }) {
   const domain = new URL(page.url).hostname.replace('www.', '');
-  const time = new Date(page.capturedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const date = page.capturedAt ? new Date(page.capturedAt) : new Date();
+  const time = date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+  const handleDelete = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    await sendMessage({ type: 'DELETE_PAGE', payload: { id: page.id } });
+    window.dispatchEvent(new CustomEvent('sb-page-deleted', { detail: { id: page.id } }));
+  };
 
   return (
     <a
@@ -59,9 +68,17 @@ function RecentRow({ page }: { page: RecentPage }) {
     >
       {/* Pastille cluster */}
       <div style={{ ...s.dot, background: clusterColor(page.clusterId) }} />
-
       <div style={s.rowBody}>
-        <p style={s.rowTitle}>{page.title}</p>
+        <div style={s.rowHeader}>
+          <p style={s.rowTitle}>{page.title}</p>
+          <button
+            onClick={handleDelete}
+            style={s.deleteBtn}
+            title="Supprimer cette page"
+          >
+            ✕
+          </button>
+        </div>
         <div style={s.rowMeta}>
           <span style={s.rowDomain}>{domain}</span>
           <span style={s.rowTime}>{time}</span>
@@ -83,8 +100,13 @@ function groupByDay(pages: RecentPage[]) {
   return groups;
 }
 
-function dayLabel(timestamp: number): string {
-  const d = new Date(timestamp);
+function dayLabel(timestamp: number | string): string {
+  const ts = typeof timestamp === 'number' ? timestamp : Number(timestamp);
+  if (!Number.isFinite(ts) || ts <= 0) {
+    console.warn('[dayLabel] Timestamp invalide:', timestamp);
+    return 'date inconnue';
+  }
+  const d = new Date(ts);
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
@@ -117,9 +139,22 @@ const s: Record<string, React.CSSProperties> = {
     overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
     marginBottom: 2,
   },
+  rowHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   rowMeta: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
   rowDomain: { fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' },
   rowTime: { fontSize: 10, color: 'var(--text-muted)' },
+  deleteBtn: {
+    background: 'none',
+    border: 'none',
+    color: 'var(--text-muted)',
+    cursor: 'pointer',
+    fontSize: 10,
+    padding: '2px 5px',
+    borderRadius: 'var(--radius-sm)',
+    lineHeight: 1,
+    opacity: 0.5,
+    transition: 'opacity 0.1s',
+  },
   empty: {
     display: 'flex', flexDirection: 'column', alignItems: 'center',
     justifyContent: 'center', height: '60%', padding: 32, textAlign: 'center',

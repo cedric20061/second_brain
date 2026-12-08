@@ -1,17 +1,14 @@
 // ui/components/EmptyState.tsx
 interface EmptyStateProps {
   query: string;
-  totalPages?: number;
 }
 
-export function EmptyState({ query, totalPages }: EmptyStateProps) {
-  if (!query) {
+export function EmptyState({ query }: EmptyStateProps) {
+  if (!query.trim()) {
     return (
       <div style={styles.wrapper}>
         <div style={styles.icon}>◎</div>
-        <p style={styles.title}>
-          {totalPages ? `${totalPages} pages en mémoire` : 'Mémoire vide'}
-        </p>
+        <p style={styles.title}>Mémoire vide</p>
         <p style={styles.sub}>
           Navigue normalement — les pages sont capturées automatiquement.
         </p>

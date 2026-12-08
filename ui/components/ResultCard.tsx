@@ -1,15 +1,29 @@
 // ui/components/ResultCard.tsx
 import type { SearchResult } from '../../core/types';
+import { sendMessage } from '../../messaging/messageTypes';
 
 interface ResultCardProps {
   result: SearchResult;
   query: string;
+  showDelete?: boolean;
+  onDelete?: () => void;
 }
 
-export function ResultCard({ result, query }: ResultCardProps) {
+export function ResultCard({ result, query, showDelete = false, onDelete }: ResultCardProps) {
   const domain = new URL(result.url).hostname.replace('www.', '');
   const ago = formatAgo(result.capturedAt);
   const scorePercent = Math.round(result.score * 100);
+
+  const handleDelete = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (onDelete) {
+      onDelete();
+    } else {
+      await sendMessage({ type: 'DELETE_PAGE', payload: { id: result.id } });
+      window.dispatchEvent(new CustomEvent('sb-page-deleted', { detail: { id: result.id } }));
+    }
+  };
 
   return (
     <a
@@ -26,6 +40,15 @@ export function ResultCard({ result, query }: ResultCardProps) {
         <span style={styles.score} title="Score de pertinence">
           {scorePercent}
         </span>
+        {showDelete && (
+          <button
+            onClick={handleDelete}
+            style={styles.deleteBtn}
+            title="Supprimer cette page"
+          >
+            ✕
+          </button>
+        )}
       </div>
 
       {/* URL */}
@@ -73,8 +96,13 @@ function escapeRegex(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function formatAgo(timestamp: number): string {
-  const diff = Date.now() - timestamp;
+function formatAgo(timestamp: number | string): string {
+  const ts = typeof timestamp === 'number' ? timestamp : Number(timestamp);
+  if (!Number.isFinite(ts) || ts <= 0) {
+    console.warn('[formatAgo] Timestamp invalide:', timestamp);
+    return 'date inconnue';
+  }
+  const diff = Date.now() - ts;
   const m = Math.floor(diff / 60_000);
   const h = Math.floor(diff / 3_600_000);
   const d = Math.floor(diff / 86_400_000);
@@ -82,7 +110,7 @@ function formatAgo(timestamp: number): string {
   if (m < 60) return `il y a ${m} min`;
   if (h < 24) return `il y a ${h}h`;
   if (d < 7) return `il y a ${d}j`;
-  return new Date(timestamp).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  return new Date(ts).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 }
 
 const styles: Record<string, React.CSSProperties> = {
@@ -166,5 +194,17 @@ const styles: Record<string, React.CSSProperties> = {
     color: 'var(--accent)',
     borderRadius: 2,
     padding: '0 1px',
+  },
+  deleteBtn: {
+    background: 'none',
+    border: 'none',
+    color: 'var(--text-muted)',
+    cursor: 'pointer',
+    fontSize: 10,
+    padding: '2px 5px',
+    borderRadius: 'var(--radius-sm)',
+    lineHeight: 1,
+    opacity: 0.5,
+    transition: 'opacity 0.1s',
   },
 };

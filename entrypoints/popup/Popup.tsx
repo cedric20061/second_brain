@@ -1,12 +1,16 @@
 // entrypoints/popup/Popup.tsx
 import '../../ui/styles/tokens.css';
 import { useSearch } from '../../ui/hooks/useSearch';
+import { useRecent } from '../../ui/hooks/useRecent';
 import { SearchBar } from '../../ui/components/SearchBar';
 import { ResultCard } from '../../ui/components/ResultCard';
 import { EmptyState } from '../../ui/components/EmptyState';
+import { RecentList } from '../../ui/components/RecentList';
 
 export default function Popup() {
   const { query, results, loading, error, search, clear } = useSearch();
+  const hasQuery = query.trim().length > 0;
+  const recent = useRecent(!hasQuery, 5);
 
   return (
     <div style={styles.shell}>
@@ -37,13 +41,29 @@ export default function Popup() {
       <div style={styles.results}>
         {error && <div style={styles.error}>{error}</div>}
 
-        {!error && results.length === 0 && (
+        {hasQuery && !error && !loading && results.length === 0 && (
           <EmptyState query={query} />
         )}
 
-        {results.map((r) => (
-          <ResultCard key={r.id} result={r} query={query} />
+        {hasQuery && results.map((r) => (
+          <ResultCard key={r.id} result={r} query={query} showDelete />
         ))}
+
+        {!hasQuery && !error && recent.pages.length > 0 && (
+          <div style={styles.recentWrapper}>
+            <p style={styles.recentTitle}>Dernières pages capturées</p>
+            <RecentList
+              pages={recent.pages}
+              loading={recent.loading}
+              hasMore={recent.hasMore}
+              onLoadMore={recent.loadMore}
+            />
+          </div>
+        )}
+
+        {!hasQuery && !error && recent.loaded && !recent.loading && recent.pages.length === 0 && (
+          <EmptyState query="" />
+        )}
       </div>
     </div>
   );
@@ -88,6 +108,16 @@ const styles: Record<string, React.CSSProperties> = {
   results: {
     flex: 1,
     overflowY: 'auto',
+  },
+  recentWrapper: {
+    paddingTop: 8,
+  },
+  recentTitle: {
+    fontSize: 10,
+    color: 'var(--text-muted)',
+    marginBottom: 4,
+    paddingLeft: 14,
+    letterSpacing: '0.04em',
   },
   error: {
     margin: 12,

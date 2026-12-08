@@ -7,7 +7,7 @@ import { findSimilarPages } from '../storage/embeddingsRepository';
 import { runClustering } from '../core/graph/clustering';
 import { buildKnowledgeGraph } from '../core/graph/buildGraph';
 import { getStats } from '../storage/statsRepository';
-import { getRecentPages } from '../storage/pagesRepository';
+import { getRecentPages, deletePage } from '../storage/pagesRepository';
 
 let graphCache: { data: Awaited<ReturnType<typeof buildKnowledgeGraph>>; at: number } | null = null;
 const GRAPH_TTL = 10 * 60 * 1000;
@@ -40,6 +40,10 @@ export default defineBackground(() => {
         getRecentPages(limit, offset)
           .then((pages) => sendResponse({ type: 'RECENT_DATA', pages }))
           .catch((err) => sendResponse({ type: 'ERROR', message: err.message }));
+        return true;
+      }
+      if (message.type === 'DELETE_PAGE') {
+        handleDeletePage(message.payload.id).then(sendResponse);
         return true;
       }
     }
@@ -89,6 +93,16 @@ async function handleBuildGraph(limit = 300): Promise<ExtensionResponse> {
     const graph = await buildKnowledgeGraph(limit);
     graphCache = { data: graph, at: Date.now() };
     return { type: 'GRAPH_DATA', graph };
+  } catch (err) {
+    return { type: 'ERROR', message: (err as Error).message };
+  }
+}
+
+async function handleDeletePage(id: number): Promise<ExtensionResponse> {
+  try {
+    await deletePage(id);
+    graphCache = null;
+    return { type: 'DELETE_OK' };
   } catch (err) {
     return { type: 'ERROR', message: (err as Error).message };
   }

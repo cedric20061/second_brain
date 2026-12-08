@@ -20,6 +20,7 @@ export default function SidePanel() {
   const { query, results, loading: searchLoading, error, search, clear } = useSearch();
   const { stats, loading: statsLoading, refresh: refreshStats } = useStats(tab === 'stats');
   const { pages, loading: recentLoading, hasMore, loadMore } = useRecent(tab === 'recent');
+  const searchRecent = useRecent(tab === 'search' && !query.trim(), 5);
   const [graphData, setGraphData] = useState<SerializedGraph | null>(null);
   const [graphLoading, setGraphLoading] = useState(false);
 
@@ -36,6 +37,8 @@ export default function SidePanel() {
     { id: 'graph',  label: 'Graphe' },
     { id: 'stats',  label: 'Stats' },
   ];
+
+  const hasQuery = query.trim().length > 0;
 
   return (
     <div style={s.shell}>
@@ -59,32 +62,56 @@ export default function SidePanel() {
       </div>
 
       {tab === 'search' && (
-        <>
+        <div style={s.tabPanel}>
           <div style={s.searchBox}>
             <SearchBar value={query} onChange={search} onClear={clear} loading={searchLoading} autoFocus />
-            {results.length > 0 && (
+            {hasQuery && results.length > 0 && (
               <p style={s.count}>{results.length} résultat{results.length > 1 ? 's' : ''}</p>
             )}
           </div>
           <div style={s.scroll}>
             {error && <div style={s.error}>{error}</div>}
-            {!error && results.length === 0 && <EmptyState query={query} />}
-            {results.map((r) => <ResultCard key={r.id} result={r} query={query} />)}
+
+            {hasQuery && !error && !searchLoading && results.length === 0 && (
+              <EmptyState query={query} />
+            )}
+
+            {hasQuery && results.map((r) => (
+              <ResultCard key={r.id} result={r} query={query} showDelete />
+            ))}
+
+            {!hasQuery && !error && searchRecent.pages.length > 0 && (
+              <div style={s.recentWrapper}>
+                <p style={s.recentTitle}>Dernières pages capturées</p>
+                <RecentList
+                  pages={searchRecent.pages}
+                  loading={searchRecent.loading}
+                  hasMore={searchRecent.hasMore}
+                  onLoadMore={searchRecent.loadMore}
+                />
+              </div>
+            )}
+
+            {!hasQuery && !error && searchRecent.loaded && !searchRecent.loading && searchRecent.pages.length === 0 && (
+              <EmptyState query="" />
+            )}
           </div>
-        </>
+        </div>
       )}
 
       {tab === 'recent' && (
-        <RecentList
-          pages={pages}
-          loading={recentLoading}
-          hasMore={hasMore}
-          onLoadMore={loadMore}
-        />
+        <div style={s.tabPanel}>
+          <RecentList
+            pages={pages}
+            loading={recentLoading}
+            hasMore={hasMore}
+            onLoadMore={loadMore}
+          />
+        </div>
       )}
 
       {tab === 'graph' && (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <div style={s.tabPanel}>
           <GraphView data={graphData} loading={graphLoading} onBuild={handleBuildGraph} />
         </div>
       )}
@@ -109,6 +136,7 @@ const s: Record<string, React.CSSProperties> = {
     fontSize: 11, cursor: 'pointer', fontFamily: 'var(--font-ui)',
     transition: 'color 0.1s, border-color 0.1s',
   },
+  tabPanel: { flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' },
   searchBox: { padding: '10px 12px 6px', borderBottom: '1px solid var(--border)' },
   count: { fontSize: 11, color: 'var(--text-muted)', marginTop: 6, paddingLeft: 2 },
   scroll: { flex: 1, overflowY: 'auto' },
@@ -117,4 +145,6 @@ const s: Record<string, React.CSSProperties> = {
     background: 'rgba(248,81,73,0.1)', border: '1px solid rgba(248,81,73,0.3)',
     borderRadius: 'var(--radius-sm)', color: 'var(--error)', fontSize: 12,
   },
+  recentWrapper: { paddingTop: 8 },
+  recentTitle: { fontSize: 10, color: 'var(--text-muted)', marginBottom: 4, paddingLeft: 14, letterSpacing: '0.04em' },
 };

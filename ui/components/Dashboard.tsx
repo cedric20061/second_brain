@@ -59,10 +59,14 @@ export function Dashboard({ stats, loading, onRefresh }: DashboardProps) {
               <YAxis tick={{ fill: '#484F58', fontSize: 9 }} axisLine={false} tickLine={false} />
               <Tooltip
                 contentStyle={{ background: '#161B22', border: '1px solid #21262D', borderRadius: 4, fontSize: 11 }}
-                labelFormatter={(d) => new Date(d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
+                labelFormatter={(d) =>
+                  typeof d === 'string' || typeof d === 'number'
+                    ? new Date(d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+                    : ''
+                }
                 labelStyle={{ color: '#8B949E' }}
                 itemStyle={{ color: '#7C6AF7' }}
-                formatter={(v: number) => [v, 'pages']}
+                formatter={(v) => [v ?? 0, 'pages']}
               />
               <Area
                 type="monotone"
@@ -99,7 +103,7 @@ export function Dashboard({ stats, loading, onRefresh }: DashboardProps) {
               <Tooltip
                 contentStyle={{ background: '#161B22', border: '1px solid #21262D', borderRadius: 4, fontSize: 11 }}
                 cursor={{ fill: 'rgba(124,106,247,0.06)' }}
-                formatter={(v: number) => [v, 'pages']}
+                formatter={(v) => [v ?? 0, 'pages']}
               />
               <Bar dataKey="count" radius={[0, 3, 3, 0]} maxBarSize={12}>
                 {stats.topDomains.map((_, i) => (
