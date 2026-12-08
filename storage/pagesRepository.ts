@@ -1,5 +1,5 @@
 // storage/pagesRepository.ts
-import { getDb, query } from './db';
+import { getDb } from './db';
 import type { ExtractedPage, StoredPage } from '../core/types';
 import type { Keyword } from '../core/indexing/keywords';
 
@@ -38,12 +38,8 @@ export async function savePage(page: ExtractedPage): Promise<StoredPage> {
       page.capturedAt,
     ]
   );
-
-  const pages = await query("SELECT * FROM pages");
-
-  console.log(result);
-
-  return result.rows[0];
+  const row = result.rows[0];
+  return row ? { ...row, capturedAt: Number(row.capturedAt) } : row;
 }
 
 export async function getPageByUrl(url: string): Promise<StoredPage | null> {
@@ -55,7 +51,8 @@ export async function getPageByUrl(url: string): Promise<StoredPage | null> {
      FROM pages WHERE url = $1`,
     [url]
   );
-  return result.rows[0] ?? null;
+  const row = result.rows[0];
+  return row ? { ...row, capturedAt: Number(row.capturedAt) } : null;
 }
 
 export async function countPages(): Promise<number> {
@@ -87,6 +84,13 @@ export async function getRecentPages(limit = 50, offset = 0): Promise<RecentPage
   );
   return result.rows.map((r) => ({
     id: r.id, url: r.url, title: r.title,
-    excerpt: r.excerpt, clusterId: r.cluster_id, capturedAt: r.captured_at,
+    excerpt: r.excerpt, clusterId: r.cluster_id, capturedAt: Number(r.captured_at),
   }));
+}
+
+// Delete a page by ID
+export async function deletePage(id: number): Promise<void> {
+  const db = await getDb();
+  await db.query(`DELETE FROM pages WHERE id = $1`, [id]);
+  // pgvector cascade delete on page_embeddings via ON DELETE CASCADE
 }

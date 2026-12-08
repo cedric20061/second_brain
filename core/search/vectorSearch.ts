@@ -16,7 +16,7 @@ export async function vectorSearch(query: string, limit = 20): Promise<SearchRes
       title: row.title,
       excerpt: row.excerpt ?? '',
       siteName: row.site_name ?? null,
-      capturedAt: row.captured_at,
+      capturedAt: Number(row.captured_at),
       score: row.similarity,
       vectorScore: row.similarity,
     }));

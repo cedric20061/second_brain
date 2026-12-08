@@ -38,5 +38,6 @@ export async function findSimilarPages(embedding: number[], limit = 20) {
     [vectorLiteral, limit]
   );
 
-  return result.rows;
+  // Normalize captured_at to number
+  return result.rows.map(r => ({ ...r, captured_at: Number(r.captured_at) }));
 }

@@ -23,3 +23,8 @@ SET search_vector = to_tsvector('simple', coalesce(title, '') || ' ' || coalesce
 
 -- Index GIN : indispensable pour que la FTS soit rapide à 10k+ pages
 CREATE INDEX IF NOT EXISTS pages_fts_idx ON pages USING GIN(search_vector);
+
+-- CASCADE delete for embeddings when page is deleted (idempotent)
+ALTER TABLE page_embeddings DROP CONSTRAINT IF EXISTS page_embeddings_page_id_fkey;
+ALTER TABLE page_embeddings ADD CONSTRAINT page_embeddings_page_id_fkey
+  FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE;

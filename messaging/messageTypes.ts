@@ -9,7 +9,8 @@ export type ExtensionMessage =
   | { type: 'SEARCH';       payload: { query: string; limit?: number } }
   | { type: 'BUILD_GRAPH';  payload?: { limit?: number } }
   | { type: 'GET_STATS' }
-  | { type: 'GET_RECENT';   payload: { limit: number; offset: number } };
+  | { type: 'GET_RECENT';   payload: { limit: number; offset: number } }
+  | { type: 'DELETE_PAGE';  payload: { id: number } };
 
 // Message background → content script (push)
 export type TabMessage =
@@ -20,6 +21,7 @@ export type ExtensionResponse =
   | { type: 'GRAPH_DATA';     graph: SerializedGraph | null }
   | { type: 'STATS_DATA';     stats: DashboardStats }
   | { type: 'RECENT_DATA';    pages: RecentPage[] }
+  | { type: 'DELETE_OK' }
   | { type: 'ERROR';          message: string };
 
 export function sendMessage(message: ExtensionMessage): Promise<ExtensionResponse> {

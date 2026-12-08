@@ -42,7 +42,7 @@ export async function keywordSearch(query: string, limit = 20): Promise<SearchRe
     title: row.title,
     excerpt: row.excerpt,
     siteName: row.site_name,
-    capturedAt: row.captured_at,
+    capturedAt: Number(row.captured_at),
     score: row.keyword_score,
     keywordScore: row.keyword_score,
     matchedTerms: tokens,

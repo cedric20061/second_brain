@@ -29,6 +29,7 @@ export async function getGraphData(limit = 300): Promise<GraphPageData[]> {
     [limit]
   );
 
+  // Parse le timestamp comme nombre
   return result.rows.map((row) => ({
     id: row.id,
     title: row.title,
