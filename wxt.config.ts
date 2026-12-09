@@ -6,9 +6,17 @@ export default defineConfig({
   manifest: {
     name: 'Second Brain',
     description: 'Moteur de mémoire personnelle augmentée',
-    version: '1.0.0',
-    permissions: ['storage', 'sidePanel'],
+    version: '1.1.0',
+    permissions: ['storage', 'sidePanel', 'contextMenus', 'activeTab'],
     host_permissions: ['<all_urls>'],
+    commands: {
+      'capture-current-page': {
+        suggested_key: {
+          default: 'Alt+Shift+S',
+        },
+        description: 'Mémoriser la page actuelle',
+      },
+    },
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
     },

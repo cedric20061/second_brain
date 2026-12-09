@@ -1,30 +1,140 @@
 // entrypoints/popup/Popup.tsx
 import '../../ui/styles/tokens.css';
+import { useEffect, useState } from 'react';
 import { useSearch } from '../../ui/hooks/useSearch';
 import { useRecent } from '../../ui/hooks/useRecent';
 import { SearchBar } from '../../ui/components/SearchBar';
 import { ResultCard } from '../../ui/components/ResultCard';
 import { EmptyState } from '../../ui/components/EmptyState';
 import { RecentList } from '../../ui/components/RecentList';
+import { sendMessage } from '../../messaging/messageTypes';
+import {
+  addDomainToBlacklist,
+  removeDomainFromBlacklist,
+} from '../../storage/settingsStorage';
+
+interface CurrentTabState {
+  tabId: number;
+  url: string;
+  domain: string | null;
+  captured: boolean;
+  blacklisted: boolean;
+}
 
 export default function Popup() {
   const { query, results, loading, error, search, clear } = useSearch();
   const hasQuery = query.trim().length > 0;
   const recent = useRecent(!hasQuery, 5);
+  const [tabState, setTabState] = useState<CurrentTabState | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    browser.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
+      if (!tab?.id || !tab.url || !/^https?:\/\//.test(tab.url)) return;
+      const res = await sendMessage({ type: 'CHECK_PAGE_STATUS', payload: { url: tab.url } });
+      if (res.type === 'PAGE_STATUS') {
+        setTabState({
+          tabId: tab.id,
+          url: tab.url,
+          domain: res.domain,
+          captured: res.captured,
+          blacklisted: res.blacklisted,
+        });
+      }
+    });
+  }, []);
+
+  const handleManualCapture = async () => {
+    if (!tabState || actionBusy) return;
+    setActionBusy(true);
+    setActionFeedback(null);
+    const res = await sendMessage({
+      type: 'MANUAL_CAPTURE_TAB',
+      payload: { tabId: tabState.tabId },
+    });
+    setActionBusy(false);
+    if (res.type === 'CAPTURE_OK') {
+      setTabState((prev) => (prev ? { ...prev, captured: true } : prev));
+      setActionFeedback('Page mémorisée');
+    } else if (res.type === 'ERROR') {
+      setActionFeedback(res.message);
+    }
+  };
+
+  const handleToggleBlacklist = async () => {
+    if (!tabState?.domain || actionBusy) return;
+    setActionBusy(true);
+    setActionFeedback(null);
+    if (tabState.blacklisted) {
+      await removeDomainFromBlacklist(tabState.domain);
+      setTabState((prev) => (prev ? { ...prev, blacklisted: false } : prev));
+      setActionFeedback(`${tabState.domain} réautorisé`);
+    } else {
+      await addDomainToBlacklist(tabState.domain);
+      setTabState((prev) => (prev ? { ...prev, blacklisted: true } : prev));
+      setActionFeedback(`${tabState.domain} exclu`);
+    }
+    setActionBusy(false);
+  };
 
   return (
     <div style={styles.shell}>
       {/* Header */}
       <div style={styles.header}>
         <span style={styles.logo}>◎ Second Brain</span>
-        <button
-          style={styles.openPanel}
-          onClick={() => browser.sidePanel.open({ windowId: browser.windows.WINDOW_ID_CURRENT })}
-          title="Ouvrir l'explorateur"
-        >
-          ⊞
-        </button>
+        <div style={styles.headerActions}>
+          <button
+            style={styles.iconBtn}
+            onClick={() => browser.runtime.openOptionsPage()}
+            title="Paramètres de capture"
+          >
+            ⚙
+          </button>
+          <button
+            style={styles.iconBtn}
+            onClick={() => browser.sidePanel.open({ windowId: browser.windows.WINDOW_ID_CURRENT })}
+            title="Ouvrir l'explorateur"
+          >
+            ⊞
+          </button>
+        </div>
       </div>
+
+      {/* Actions rapides sur la page courante */}
+      {tabState && (
+        <div style={styles.pageBar}>
+          <button
+            style={{
+              ...styles.pageBtn,
+              ...(tabState.captured ? styles.pageBtnActive : {}),
+            }}
+            onClick={handleManualCapture}
+            disabled={actionBusy}
+            title="Mémoriser cette page immédiatement (Alt+Shift+S)"
+          >
+            {actionBusy ? '…' : tabState.captured ? '✓ En mémoire' : '+ Mémoriser'}
+          </button>
+          {tabState.domain && (
+            <button
+              style={{
+                ...styles.pageBtn,
+                ...(tabState.blacklisted ? styles.pageBtnDanger : {}),
+              }}
+              onClick={handleToggleBlacklist}
+              disabled={actionBusy}
+              title={
+                tabState.blacklisted
+                  ? `Réautoriser ${tabState.domain}`
+                  : `Ne plus capturer ${tabState.domain}`
+              }
+            >
+              {tabState.blacklisted ? 'Site exclu' : 'Ignorer ce site'}
+            </button>
+          )}
+          {actionFeedback && <span style={styles.feedback}>{actionFeedback}</span>}
+        </div>
+      )}
 
       {/* Search */}
       <div style={styles.searchWrapper}>
@@ -85,21 +195,62 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '10px 14px 6px',
     borderBottom: '1px solid var(--border)',
   },
+  headerActions: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 4,
+  },
   logo: {
     fontSize: 12,
     color: 'var(--accent)',
     fontWeight: 600,
     letterSpacing: '0.02em',
   },
-  openPanel: {
+  iconBtn: {
     background: 'none',
     border: 'none',
     color: 'var(--text-muted)',
     cursor: 'pointer',
-    fontSize: 16,
+    fontSize: 15,
     padding: 4,
     borderRadius: 'var(--radius-sm)',
     lineHeight: 1,
+  },
+  pageBar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    padding: '7px 12px',
+    borderBottom: '1px solid var(--border)',
+    background: 'var(--bg-surface)',
+    flexWrap: 'wrap',
+  },
+  pageBtn: {
+    background: 'var(--bg-base)',
+    border: '1px solid var(--border)',
+    color: 'var(--text-secondary)',
+    fontSize: 11,
+    padding: '4px 9px',
+    borderRadius: 'var(--radius-sm)',
+    cursor: 'pointer',
+    fontFamily: 'var(--font-ui)',
+  },
+  pageBtnActive: {
+    borderColor: 'rgba(63, 185, 80, 0.4)',
+    color: 'var(--success)',
+  },
+  pageBtnDanger: {
+    borderColor: 'rgba(248, 81, 73, 0.4)',
+    color: 'var(--error)',
+  },
+  feedback: {
+    fontSize: 11,
+    color: 'var(--text-muted)',
+    marginLeft: 'auto',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    maxWidth: 150,
   },
   searchWrapper: {
     padding: '10px 12px',

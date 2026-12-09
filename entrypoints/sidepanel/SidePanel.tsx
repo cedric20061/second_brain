@@ -43,7 +43,16 @@ export default function SidePanel() {
   return (
     <div style={s.shell}>
       <div style={s.header}>
-        <span style={s.logo}>◎ Second Brain</span>
+        <div style={s.headerTop}>
+          <span style={s.logo}>◎ Second Brain</span>
+          <button
+            style={s.settingsBtn}
+            onClick={() => browser.runtime.openOptionsPage()}
+            title="Paramètres de capture"
+          >
+            ⚙
+          </button>
+        </div>
         <nav style={s.tabs}>
           {TABS.map(({ id, label }) => (
             <button
@@ -129,7 +138,12 @@ const s: Record<string, React.CSSProperties> = {
     height: '100vh', background: 'var(--bg-base)', overflow: 'hidden',
   },
   header: { padding: '12px 14px 0', borderBottom: '1px solid var(--border)' },
-  logo: { fontSize: 12, color: 'var(--accent)', fontWeight: 600, display: 'block', marginBottom: 10 },
+  headerTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  logo: { fontSize: 12, color: 'var(--accent)', fontWeight: 600 },
+  settingsBtn: {
+    background: 'none', border: 'none', color: 'var(--text-muted)',
+    cursor: 'pointer', fontSize: 14, padding: '2px 4px', borderRadius: 'var(--radius-sm)', lineHeight: 1,
+  },
   tabs: { display: 'flex', gap: 2 },
   tabBtn: {
     background: 'none', border: 'none', padding: '6px 8px',

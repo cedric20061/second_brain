@@ -5,22 +5,32 @@ import type { RecentPage } from '../storage/pagesRepository';
 import type { SerializedGraph } from '../core/graph/buildGraph';
 
 export type ExtensionMessage =
-  | { type: 'CAPTURE_PAGE'; payload: ExtractedPage }
-  | { type: 'SEARCH';       payload: { query: string; limit?: number } }
-  | { type: 'BUILD_GRAPH';  payload?: { limit?: number } }
+  | { type: 'CAPTURE_PAGE';       payload: ExtractedPage }
+  | { type: 'MANUAL_CAPTURE_TAB'; payload?: { tabId?: number } }
+  | { type: 'CHECK_PAGE_STATUS';  payload: { url: string } }
+  | { type: 'SEARCH';             payload: { query: string; limit?: number } }
+  | { type: 'BUILD_GRAPH';        payload?: { limit?: number } }
   | { type: 'GET_STATS' }
-  | { type: 'GET_RECENT';   payload: { limit: number; offset: number } }
-  | { type: 'DELETE_PAGE';  payload: { id: number } };
+  | { type: 'GET_RECENT';         payload: { limit: number; offset: number } }
+  | { type: 'DELETE_PAGE';        payload: { id: number } };
 
-// Message background → content script (push)
+// Message background → content script (push / requête)
 export type TabMessage =
-  | { type: 'SHOW_SUGGESTIONS'; results: SearchResult[] };
+  | { type: 'SHOW_SUGGESTIONS'; results: SearchResult[] }
+  | { type: 'FORCE_CAPTURE' }
+  | { type: 'SHOW_TOAST'; message: string; variant?: 'success' | 'info' | 'error' };
+
+export type ForceCaptureResponse =
+  | { ok: true; page: ExtractedPage }
+  | { ok: false; reason: string };
 
 export type ExtensionResponse =
   | { type: 'SEARCH_RESULTS'; results: SearchResult[] }
   | { type: 'GRAPH_DATA';     graph: SerializedGraph | null }
   | { type: 'STATS_DATA';     stats: DashboardStats }
   | { type: 'RECENT_DATA';    pages: RecentPage[] }
+  | { type: 'CAPTURE_OK';     title: string }
+  | { type: 'PAGE_STATUS';    captured: boolean; domain: string | null; blacklisted: boolean }
   | { type: 'DELETE_OK' }
   | { type: 'ERROR';          message: string };
 
