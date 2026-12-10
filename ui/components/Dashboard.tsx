@@ -1,8 +1,10 @@
 // ui/components/Dashboard.tsx
+import { useState } from 'react';
 import {
   AreaChart, Area, BarChart, Bar,
   XAxis, YAxis, Tooltip, ResponsiveContainer, Cell,
 } from 'recharts';
+import { sendMessage } from '../../messaging/messageTypes';
 import type { DashboardStats } from '../../storage/statsRepository';
 
 interface DashboardProps {
@@ -12,6 +14,27 @@ interface DashboardProps {
 }
 
 export function Dashboard({ stats, loading, onRefresh }: DashboardProps) {
+  const [purging, setPurging] = useState(false);
+  const [purgeMessage, setPurgeMessage] = useState<string | null>(null);
+
+  const handlePurge = async () => {
+    if (purging) return;
+    setPurging(true);
+    setPurgeMessage(null);
+    const res = await sendMessage({ type: 'PURGE_OLD_PAGES' });
+    setPurging(false);
+    if (res.type === 'PURGE_OK') {
+      if (res.deletedCount > 0) {
+        setPurgeMessage(`${res.deletedCount} page${res.deletedCount > 1 ? 's' : ''} purgée${res.deletedCount > 1 ? 's' : ''}`);
+        onRefresh();
+      } else {
+        setPurgeMessage('Aucune page à purger');
+      }
+    } else if (res.type === 'ERROR') {
+      setPurgeMessage(res.message);
+    }
+  };
+
   if (loading) {
     return <div style={s.center}><Skeleton /><Skeleton /><Skeleton /></div>;
   }
@@ -131,6 +154,32 @@ export function Dashboard({ stats, loading, onRefresh }: DashboardProps) {
         </Section>
       )}
 
+      {/* ── Stockage ──────────────────────────────────── */}
+      <Section title="Stockage & rétention">
+        <div style={s.storageGrid}>
+          <div style={s.storageItem}>
+            <span style={s.storageLabel}>Base PGlite</span>
+            <span style={s.storageValue}>{formatBytes(stats.dbSizeBytes)}</span>
+          </div>
+          {stats.storageUsageBytes !== null && (
+            <div style={s.storageItem}>
+              <span style={s.storageLabel}>Total (dont modèle ML)</span>
+              <span style={s.storageValue}>{formatBytes(stats.storageUsageBytes)}</span>
+            </div>
+          )}
+          <div style={s.storageItem}>
+            <span style={s.storageLabel}>Pages épinglées</span>
+            <span style={s.storageValue}>{stats.pinnedPages}</span>
+          </div>
+        </div>
+        <div style={s.purgeRow}>
+          <button style={s.refreshBtn} onClick={handlePurge} disabled={purging}>
+            {purging ? 'Purge…' : 'Purger les anciennes pages'}
+          </button>
+          {purgeMessage && <span style={s.purgeMsg}>{purgeMessage}</span>}
+        </div>
+      </Section>
+
       {/* Refresh */}
       <div style={s.refreshRow}>
         <button style={s.refreshBtn} onClick={onRefresh}>↺ Actualiser</button>
@@ -182,6 +231,13 @@ function Skeleton() {
   return <div style={s.skeleton} />;
 }
 
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 o';
+  if (bytes < 1024) return `${bytes} o`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} Ko`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
+}
+
 const s: Record<string, React.CSSProperties> = {
   scroll: { overflowY: 'auto', flex: 1 },
   center: {
@@ -214,6 +270,22 @@ const s: Record<string, React.CSSProperties> = {
   clusterFill: { height: '100%', borderRadius: 2, transition: 'width 0.4s ease' },
   clusterCount: { fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', width: 24, textAlign: 'right' },
   refreshRow: { display: 'flex', justifyContent: 'center', padding: '8px 14px 16px' },
+  storageGrid: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 6,
+    marginBottom: 10,
+  },
+  storageItem: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    fontSize: 11,
+  },
+  storageLabel: { color: 'var(--text-secondary)' },
+  storageValue: { color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontSize: 11 },
+  purgeRow: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  purgeMsg: { fontSize: 11, color: 'var(--text-muted)' },
   refreshBtn: {
     background: 'none', border: '1px solid var(--border)',
     color: 'var(--text-muted)', fontSize: 11, cursor: 'pointer',

@@ -31,6 +31,9 @@ export function ResultCard({ result, query, showDelete = false, onDelete }: Resu
       target="_blank"
       rel="noreferrer"
       style={styles.card}
+      onClick={() => {
+        sendMessage({ type: 'TOUCH_PAGE', payload: { id: result.id } }).catch(() => {});
+      }}
       onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-hover)')}
       onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
     >

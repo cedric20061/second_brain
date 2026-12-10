@@ -35,6 +35,7 @@ export async function saveSettings(
     minWordCount: Math.max(0, Math.round(partial.minWordCount ?? current.minWordCount)),
     minReadTimeSeconds: Math.max(0, Math.round(partial.minReadTimeSeconds ?? current.minReadTimeSeconds)),
     minScrollPercent: Math.min(100, Math.max(0, Math.round(partial.minScrollPercent ?? current.minScrollPercent))),
+    retentionDays: Math.max(0, Math.round(partial.retentionDays ?? current.retentionDays)),
     blacklist: partial.blacklist
       ? [...new Set(partial.blacklist.map(normalizeDomainPattern).filter(Boolean))]
       : current.blacklist,

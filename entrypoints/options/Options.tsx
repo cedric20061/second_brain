@@ -13,6 +13,7 @@ import {
   addDomainToBlacklist,
   removeDomainFromBlacklist,
 } from '../../storage/settingsStorage';
+import { sendMessage } from '../../messaging/messageTypes';
 
 const MODE_OPTIONS: Array<{ value: CaptureMode; label: string; desc: string }> = [
   {
@@ -37,6 +38,7 @@ export default function Options() {
   const [loaded, setLoaded] = useState(false);
   const [newDomain, setNewDomain] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
+  const [purgeStatus, setPurgeStatus] = useState<string | null>(null);
 
   useEffect(() => {
     getSettings().then((s) => {
@@ -79,6 +81,23 @@ export default function Options() {
     });
     setSettings(next);
     flashSaved();
+  };
+
+  const handlePurgeNow = async () => {
+    setPurgeStatus('Purge en cours…');
+    const res = await sendMessage({
+      type: 'PURGE_OLD_PAGES',
+      payload: { retentionDays: settings.retentionDays },
+    });
+    if (res.type === 'PURGE_OK') {
+      setPurgeStatus(
+        res.deletedCount > 0
+          ? `${res.deletedCount} page${res.deletedCount > 1 ? 's' : ''} supprimée${res.deletedCount > 1 ? 's' : ''}.`
+          : 'Aucune page à purger.',
+      );
+    } else if (res.type === 'ERROR') {
+      setPurgeStatus(res.message);
+    }
   };
 
   if (!loaded) {
@@ -242,6 +261,39 @@ export default function Options() {
               ))}
             </ul>
           )}
+        </section>
+
+        {/* 5. Rétention automatique */}
+        <section style={s.card}>
+          <h2 style={s.sectionTitle}>Rétention automatique</h2>
+          <p style={s.sectionDesc}>
+            Purge automatiquement chaque jour les pages non épinglées qui n’ont pas été consultées ni revisitées
+            depuis le délai choisi. Mettre <code style={s.code}>0</code> pour désactiver la purge automatique.
+          </p>
+          <div style={s.addRow}>
+            <label style={{ ...s.field, maxWidth: 220 }}>
+              <span style={s.fieldLabel}>Durée de conservation (jours)</span>
+              <input
+                type="number"
+                min={0}
+                max={3650}
+                value={settings.retentionDays}
+                onChange={(e) => update({ retentionDays: Number(e.target.value) })}
+                style={s.input}
+              />
+            </label>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                onClick={handlePurgeNow}
+                disabled={settings.retentionDays === 0}
+                style={{ ...s.secondaryBtn, opacity: settings.retentionDays === 0 ? 0.5 : 1 }}
+              >
+                Purger maintenant
+              </button>
+              {purgeStatus && <span style={s.muted}>{purgeStatus}</span>}
+            </div>
+          </div>
         </section>
 
         <footer style={s.footer}>

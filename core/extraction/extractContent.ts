@@ -1,5 +1,6 @@
 // core/extraction/extractContent.ts
 import { Readability, isProbablyReaderable } from '@mozilla/readability';
+import { normalizeUrl } from './urlNormalizer';
 import type { ExtractedPage } from '../types';
 
 export interface ExtractOptions {
@@ -16,6 +17,8 @@ export function extractContent(
   options: ExtractOptions = {},
 ): ExtractedPage | null {
   const { force = false, minWordCount = DEFAULT_MIN_WORD_COUNT } = options;
+  const canonicalHref = doc.querySelector('link[rel="canonical"]')?.getAttribute('href');
+  const normalizedUrl = normalizeUrl(url, canonicalHref);
 
   // Pré-filtre rapide avant de cloner le DOM (évite Readability.parse() sur les pages non éditoriales)
   if (!force && !isProbablyReaderable(doc)) {
@@ -44,8 +47,8 @@ export function extractContent(
 
     if (cleanText.length >= (force ? 20 : 200)) {
       return {
-        url,
-        title: (article.title || doc.title || url).trim(),
+        url: normalizedUrl,
+        title: (article.title || doc.title || normalizedUrl).trim(),
         content: article.content ?? '',
         textContent: cleanText,
         excerpt: (article.excerpt || cleanText.slice(0, 200)).trim(),
@@ -63,8 +66,8 @@ export function extractContent(
     if (fallbackText.length < 20) return null;
 
     return {
-      url,
-      title: (doc.title || url).trim(),
+      url: normalizedUrl,
+      title: (doc.title || normalizedUrl).trim(),
       content: '',
       textContent: fallbackText,
       excerpt: fallbackText.slice(0, 200),

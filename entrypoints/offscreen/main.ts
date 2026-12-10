@@ -1,0 +1,164 @@
+// entrypoints/offscreen/main.ts
+// Document Offscreen persistant : héberge PGlite (WASM) et Transformers.js hors du Service Worker MV3.
+import type {
+  ExtensionMessage,
+  ExtensionResponse,
+  OffscreenMessage,
+} from '../../messaging/messageTypes';
+import {
+  savePage,
+  getPageByUrl,
+  getPageByContentHash,
+  getRecentPages,
+  deletePage,
+  touchPage,
+  togglePin,
+  purgeOldPages,
+} from '../../storage/pagesRepository';
+import { indexPage } from '../../core/indexing/indexPage';
+import { hybridSearch } from '../../core/search/hybridSearch';
+import { findSimilarPages } from '../../storage/embeddingsRepository';
+import { runClustering } from '../../core/graph/clustering';
+import { buildKnowledgeGraph } from '../../core/graph/buildGraph';
+import { getStats } from '../../storage/statsRepository';
+import { computeContentHash, normalizeUrl } from '../../core/extraction/urlNormalizer';
+import type { SearchResult } from '../../core/types';
+
+let graphCache: { data: Awaited<ReturnType<typeof buildKnowledgeGraph>>; at: number } | null = null;
+const GRAPH_TTL = 10 * 60 * 1000;
+
+browser.runtime.onMessage.addListener(
+  (message: unknown, _sender, sendResponse: (r: ExtensionResponse) => void) => {
+    const msg = message as Partial<OffscreenMessage> | null;
+    if (!msg || msg.target !== 'offscreen' || !msg.type) {
+      return false;
+    }
+
+    handleOffscreenMessage(msg as OffscreenMessage)
+      .then(sendResponse)
+      .catch((err) => sendResponse({ type: 'ERROR', message: (err as Error).message }));
+
+    return true;
+  },
+);
+
+async function handleOffscreenMessage(message: OffscreenMessage): Promise<ExtensionResponse> {
+  switch (message.type) {
+    case 'CAPTURE_PAGE':
+      return handleCapture(message.payload);
+
+    case 'CHECK_PAGE_STATUS': {
+      const normalized = normalizeUrl(message.payload.url);
+      const existing = await getPageByUrl(normalized);
+      return {
+        type: 'PAGE_STATUS',
+        captured: Boolean(existing),
+        domain: null,
+        blacklisted: false,
+      };
+    }
+
+    case 'SEARCH': {
+      const results = await hybridSearch(message.payload.query, message.payload.limit ?? 15);
+      return { type: 'SEARCH_RESULTS', results };
+    }
+
+    case 'BUILD_GRAPH': {
+      const limit = message.payload?.limit ?? 300;
+      if (graphCache && Date.now() - graphCache.at < GRAPH_TTL) {
+        return { type: 'GRAPH_DATA', graph: graphCache.data };
+      }
+      await runClustering(limit);
+      const graph = await buildKnowledgeGraph(limit);
+      graphCache = { data: graph, at: Date.now() };
+      return { type: 'GRAPH_DATA', graph };
+    }
+
+    case 'GET_STATS': {
+      const stats = await getStats();
+      return { type: 'STATS_DATA', stats };
+    }
+
+    case 'GET_RECENT': {
+      const pages = await getRecentPages(message.payload.limit, message.payload.offset);
+      return { type: 'RECENT_DATA', pages };
+    }
+
+    case 'DELETE_PAGE': {
+      await deletePage(message.payload.id);
+      graphCache = null;
+      return { type: 'DELETE_OK' };
+    }
+
+    case 'TOUCH_PAGE': {
+      await touchPage(message.payload.id);
+      return { type: 'TOUCH_OK' };
+    }
+
+    case 'TOGGLE_PIN': {
+      const pinned = await togglePin(message.payload.id);
+      return { type: 'PIN_UPDATED', id: message.payload.id, pinned };
+    }
+
+    case 'PURGE_OLD_PAGES': {
+      const days = message.payload?.retentionDays ?? 90;
+      const deletedCount = await purgeOldPages(days);
+      if (deletedCount > 0) graphCache = null;
+      return { type: 'PURGE_OK', deletedCount };
+    }
+
+    default:
+      return { type: 'ERROR', message: `Message non supporté par le moteur : ${(message as ExtensionMessage).type}` };
+  }
+}
+
+async function handleCapture(
+  page: Extract<ExtensionMessage, { type: 'CAPTURE_PAGE' }>['payload'],
+): Promise<ExtensionResponse> {
+  const normalizedPage = {
+    ...page,
+    url: normalizeUrl(page.url),
+  };
+
+  const contentHash = await computeContentHash(normalizedPage.textContent);
+
+  // Déduplication par URL + hash : évite de recalculer l'embedding si le contenu est inchangé
+  const existingByUrl = await getPageByUrl(normalizedPage.url);
+  if (existingByUrl && existingByUrl.contentHash === contentHash) {
+    await touchPage(existingByUrl.id);
+    return { type: 'CAPTURE_OK', title: existingByUrl.title, skippedEmbedding: true };
+  }
+
+  // Déduplication miroir : même contenu exact déjà indexé sous une autre URL
+  if (!existingByUrl) {
+    const existingByHash = await getPageByContentHash(contentHash);
+    if (existingByHash) {
+      await touchPage(existingByHash.id);
+      return { type: 'CAPTURE_OK', title: existingByHash.title, skippedEmbedding: true };
+    }
+  }
+
+  const stored = await savePage(normalizedPage, contentHash);
+  const embedding = await indexPage(stored);
+  graphCache = null;
+
+  let suggestions: SearchResult[] | undefined;
+  if (embedding) {
+    const similar = await findSimilarPages(embedding, 4);
+    suggestions = similar
+      .filter((s) => s.url !== normalizedPage.url && s.similarity > 0.65)
+      .slice(0, 3)
+      .map((s) => ({
+        id: s.id,
+        url: s.url,
+        title: s.title,
+        excerpt: s.excerpt ?? '',
+        siteName: s.site_name ?? null,
+        capturedAt: s.captured_at,
+        score: s.similarity,
+        vectorScore: s.similarity,
+      }));
+  }
+
+  return { type: 'CAPTURE_OK', title: stored.title, suggestions };
+}

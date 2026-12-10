@@ -1,33 +1,24 @@
 // entrypoints/background.ts
+// Service Worker MV3 ultra-léger : routeur, menus contextuels, raccourcis, alarmes et cycle de vie Offscreen.
 import type {
   ExtensionMessage,
   ExtensionResponse,
   ForceCaptureResponse,
+  OffscreenMessage,
   TabMessage,
 } from '../messaging/messageTypes';
-import {
-  savePage,
-  getPageByUrl,
-  getRecentPages,
-  deletePage,
-} from '../storage/pagesRepository';
-import { indexPage } from '../core/indexing/indexPage';
-import { hybridSearch } from '../core/search/hybridSearch';
-import { findSimilarPages } from '../storage/embeddingsRepository';
-import { runClustering } from '../core/graph/clustering';
-import { buildKnowledgeGraph } from '../core/graph/buildGraph';
-import { getStats } from '../storage/statsRepository';
 import { extractDomain, isDomainBlacklisted } from '../core/extraction/urlFilter';
 import { addDomainToBlacklist, getSettings } from '../storage/settingsStorage';
 
-let graphCache: { data: Awaited<ReturnType<typeof buildKnowledgeGraph>>; at: number } | null = null;
-const GRAPH_TTL = 10 * 60 * 1000;
-
 const MENU_CAPTURE_PAGE = 'sb-capture-page';
 const MENU_BLACKLIST_DOMAIN = 'sb-blacklist-domain';
+const ALARM_RETENTION_PURGE = 'sb-retention-purge';
+const OFFSCREEN_PATH = 'offscreen.html';
+
+let creatingOffscreen: Promise<void> | null = null;
 
 export default defineBackground(() => {
-  // Menus contextuels (clic droit sur une page)
+  // Menus contextuels + alarme quotidienne de rétention
   browser.runtime.onInstalled.addListener(() => {
     browser.contextMenus.removeAll().then(() => {
       browser.contextMenus.create({
@@ -40,6 +31,23 @@ export default defineBackground(() => {
         title: 'Ne plus capturer ce site',
         contexts: ['page'],
       });
+    });
+
+    browser.alarms.create(ALARM_RETENTION_PURGE, {
+      periodInMinutes: 60 * 24,
+    });
+  });
+
+  // Purge périodique des anciennes pages non épinglées
+  browser.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name !== ALARM_RETENTION_PURGE) return;
+    getSettings().then((settings) => {
+      if (settings.retentionDays > 0) {
+        forwardToOffscreen({
+          type: 'PURGE_OLD_PAGES',
+          payload: { retentionDays: settings.retentionDays },
+        }).catch((err) => console.error('[Second Brain] Erreur purge auto :', err));
+      }
     });
   });
 
@@ -71,48 +79,74 @@ export default defineBackground(() => {
   });
 
   browser.runtime.onMessage.addListener(
-    (message: ExtensionMessage, sender, sendResponse: (r: ExtensionResponse) => void) => {
-
-      if (message.type === 'CAPTURE_PAGE') {
-        handleCapture(message.payload, sender.tab?.id);
+    (message: unknown, sender, sendResponse: (r: ExtensionResponse) => void) => {
+      const msg = message as (ExtensionMessage & { target?: string }) | null;
+      // Ignore les messages destinés au document Offscreen
+      if (!msg || msg.target === 'offscreen' || !msg.type) {
         return false;
       }
-      if (message.type === 'MANUAL_CAPTURE_TAB') {
-        handleManualCaptureMessage(message.payload?.tabId).then(sendResponse);
+
+      if (msg.type === 'CAPTURE_PAGE') {
+        handleCaptureFromTab(msg.payload, sender.tab?.id);
+        return false;
+      }
+      if (msg.type === 'MANUAL_CAPTURE_TAB') {
+        handleManualCaptureMessage(msg.payload?.tabId).then(sendResponse);
         return true;
       }
-      if (message.type === 'CHECK_PAGE_STATUS') {
-        handleCheckPageStatus(message.payload.url).then(sendResponse);
+      if (msg.type === 'CHECK_PAGE_STATUS') {
+        handleCheckPageStatus(msg.payload.url).then(sendResponse);
         return true;
       }
-      if (message.type === 'SEARCH') {
-        handleSearch(message.payload).then(sendResponse);
+      if (msg.type === 'PURGE_OLD_PAGES') {
+        handlePurgeOldPages(msg.payload?.retentionDays).then(sendResponse);
         return true;
       }
-      if (message.type === 'BUILD_GRAPH') {
-        handleBuildGraph(message.payload?.limit).then(sendResponse);
-        return true;
-      }
-      if (message.type === 'GET_STATS') {
-        getStats()
-          .then((stats) => sendResponse({ type: 'STATS_DATA', stats }))
-          .catch((err) => sendResponse({ type: 'ERROR', message: err.message }));
-        return true;
-      }
-      if (message.type === 'GET_RECENT') {
-        const { limit, offset } = message.payload;
-        getRecentPages(limit, offset)
-          .then((pages) => sendResponse({ type: 'RECENT_DATA', pages }))
-          .catch((err) => sendResponse({ type: 'ERROR', message: err.message }));
-        return true;
-      }
-      if (message.type === 'DELETE_PAGE') {
-        handleDeletePage(message.payload.id).then(sendResponse);
-        return true;
-      }
-    }
+
+      // Tous les autres messages métier (SEARCH, BUILD_GRAPH, GET_STATS, GET_RECENT, DELETE_PAGE, TOUCH_PAGE, TOGGLE_PIN)
+      forwardToOffscreen(msg)
+        .then(sendResponse)
+        .catch((err) => sendResponse({ type: 'ERROR', message: (err as Error).message }));
+      return true;
+    },
   );
 });
+
+async function ensureOffscreenDocument(): Promise<void> {
+  const offscreenUrl = browser.runtime.getURL(OFFSCREEN_PATH as any);
+
+  if (typeof chrome !== 'undefined' && chrome.runtime.getContexts) {
+    const contexts = await chrome.runtime.getContexts({
+      contextTypes: ['OFFSCREEN_DOCUMENT' as chrome.runtime.ContextType],
+      documentUrls: [offscreenUrl],
+    });
+    if (contexts.length > 0) return;
+  }
+
+  if (creatingOffscreen) {
+    await creatingOffscreen;
+    return;
+  }
+
+  creatingOffscreen = chrome.offscreen
+    .createDocument({
+      url: OFFSCREEN_PATH,
+      reasons: [chrome.offscreen.Reason.WORKERS],
+      justification: 'Héberger PGlite (WASM) et Transformers.js hors du Service Worker MV3',
+    })
+    .finally(() => {
+      creatingOffscreen = null;
+    });
+
+  await creatingOffscreen;
+}
+
+async function forwardToOffscreen(message: ExtensionMessage): Promise<ExtensionResponse> {
+  await ensureOffscreenDocument();
+  const offscreenMsg: OffscreenMessage = { ...message, target: 'offscreen' };
+  const response = (await browser.runtime.sendMessage(offscreenMsg)) as ExtensionResponse | undefined;
+  return response ?? { type: 'ERROR', message: 'Aucune réponse du moteur offscreen.' };
+}
 
 async function sendTabMessage(tabId: number, message: TabMessage): Promise<unknown> {
   try {
@@ -122,12 +156,30 @@ async function sendTabMessage(tabId: number, message: TabMessage): Promise<unkno
   }
 }
 
+async function handleCaptureFromTab(
+  page: Extract<ExtensionMessage, { type: 'CAPTURE_PAGE' }>['payload'],
+  tabId?: number,
+): Promise<ExtensionResponse> {
+  try {
+    const res = await forwardToOffscreen({ type: 'CAPTURE_PAGE', payload: page });
+    if (tabId && res.type === 'CAPTURE_OK' && res.suggestions && res.suggestions.length > 0) {
+      sendTabMessage(tabId, { type: 'SHOW_SUGGESTIONS', results: res.suggestions });
+    }
+    return res;
+  } catch (err) {
+    console.error('[Second Brain] Erreur capture :', err);
+    return { type: 'ERROR', message: (err as Error).message };
+  }
+}
+
 async function triggerManualCapture(tabId: number, showToast: boolean): Promise<ExtensionResponse> {
   try {
     const res = (await sendTabMessage(tabId, { type: 'FORCE_CAPTURE' })) as ForceCaptureResponse | null;
     if (!res) {
-      const message = 'Impossible de capturer cette page (recharger l’onglet ou page système).';
-      return { type: 'ERROR', message };
+      return {
+        type: 'ERROR',
+        message: 'Impossible de capturer cette page (recharger l’onglet ou page système).',
+      };
     }
     if (!res.ok) {
       if (showToast) {
@@ -136,15 +188,15 @@ async function triggerManualCapture(tabId: number, showToast: boolean): Promise<
       return { type: 'ERROR', message: res.reason };
     }
 
-    await handleCapture(res.page, tabId);
-    if (showToast) {
+    const captureRes = await handleCaptureFromTab(res.page, tabId);
+    if (captureRes.type === 'CAPTURE_OK' && showToast) {
       await sendTabMessage(tabId, {
         type: 'SHOW_TOAST',
         message: `Page mémorisée : ${res.page.title.slice(0, 48)}`,
         variant: 'success',
       });
     }
-    return { type: 'CAPTURE_OK', title: res.page.title };
+    return captureRes;
   } catch (err) {
     return { type: 'ERROR', message: (err as Error).message };
   }
@@ -164,10 +216,15 @@ async function handleManualCaptureMessage(tabId?: number): Promise<ExtensionResp
 
 async function handleCheckPageStatus(url: string): Promise<ExtensionResponse> {
   try {
-    const [existing, settings] = await Promise.all([getPageByUrl(url), getSettings()]);
+    const [settings, offscreenRes] = await Promise.all([
+      getSettings(),
+      forwardToOffscreen({ type: 'CHECK_PAGE_STATUS', payload: { url } }),
+    ]);
+
+    const captured = offscreenRes.type === 'PAGE_STATUS' ? offscreenRes.captured : false;
     return {
       type: 'PAGE_STATUS',
-      captured: Boolean(existing),
+      captured,
       domain: extractDomain(url),
       blacklisted: isDomainBlacklisted(url, settings.blacklist),
     };
@@ -176,69 +233,13 @@ async function handleCheckPageStatus(url: string): Promise<ExtensionResponse> {
   }
 }
 
-async function handleCapture(
-  page: Extract<ExtensionMessage, { type: 'CAPTURE_PAGE' }>['payload'],
-  tabId?: number,
-) {
+async function handlePurgeOldPages(explicitDays?: number): Promise<ExtensionResponse> {
   try {
-    const stored = await savePage(page);
-    const embedding = await indexPage(stored);  // récupère l'embedding généré
-    graphCache = null;
-
-    // Suggestions : on réutilise l'embedding qu'on vient de calculer
-    if (tabId && embedding) {
-      const similar = await findSimilarPages(embedding, 4);
-      const suggestions = similar
-        .filter((s) => s.url !== page.url && s.similarity > 0.65)
-        .slice(0, 3)
-        .map((s) => ({
-          id: s.id,
-          url: s.url,
-          title: s.title,
-          excerpt: s.excerpt ?? '',
-          siteName: s.site_name ?? null,
-          capturedAt: s.captured_at,
-          score: s.similarity,
-          vectorScore: s.similarity,
-        }));
-
-      if (suggestions.length > 0) {
-        sendTabMessage(tabId, { type: 'SHOW_SUGGESTIONS', results: suggestions });
-      }
-    }
-  } catch (err) {
-    console.error('[Second Brain] Erreur capture :', err);
-  }
-}
-
-async function handleSearch(p: { query: string; limit?: number }): Promise<ExtensionResponse> {
-  try {
-    const results = await hybridSearch(p.query, p.limit ?? 15);
-    return { type: 'SEARCH_RESULTS', results };
-  } catch (err) {
-    return { type: 'ERROR', message: (err as Error).message };
-  }
-}
-
-async function handleBuildGraph(limit = 300): Promise<ExtensionResponse> {
-  try {
-    if (graphCache && Date.now() - graphCache.at < GRAPH_TTL) {
-      return { type: 'GRAPH_DATA', graph: graphCache.data };
-    }
-    await runClustering(limit);
-    const graph = await buildKnowledgeGraph(limit);
-    graphCache = { data: graph, at: Date.now() };
-    return { type: 'GRAPH_DATA', graph };
-  } catch (err) {
-    return { type: 'ERROR', message: (err as Error).message };
-  }
-}
-
-async function handleDeletePage(id: number): Promise<ExtensionResponse> {
-  try {
-    await deletePage(id);
-    graphCache = null;
-    return { type: 'DELETE_OK' };
+    const days = explicitDays ?? (await getSettings()).retentionDays;
+    return await forwardToOffscreen({
+      type: 'PURGE_OLD_PAGES',
+      payload: { retentionDays: days },
+    });
   } catch (err) {
     return { type: 'ERROR', message: (err as Error).message };
   }

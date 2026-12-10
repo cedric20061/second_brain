@@ -12,7 +12,12 @@ export type ExtensionMessage =
   | { type: 'BUILD_GRAPH';        payload?: { limit?: number } }
   | { type: 'GET_STATS' }
   | { type: 'GET_RECENT';         payload: { limit: number; offset: number } }
-  | { type: 'DELETE_PAGE';        payload: { id: number } };
+  | { type: 'DELETE_PAGE';        payload: { id: number } }
+  | { type: 'TOUCH_PAGE';         payload: { id: number } }
+  | { type: 'TOGGLE_PIN';         payload: { id: number } }
+  | { type: 'PURGE_OLD_PAGES';    payload?: { retentionDays?: number } };
+
+export type OffscreenMessage = ExtensionMessage & { target: 'offscreen' };
 
 // Message background → content script (push / requête)
 export type TabMessage =
@@ -29,8 +34,11 @@ export type ExtensionResponse =
   | { type: 'GRAPH_DATA';     graph: SerializedGraph | null }
   | { type: 'STATS_DATA';     stats: DashboardStats }
   | { type: 'RECENT_DATA';    pages: RecentPage[] }
-  | { type: 'CAPTURE_OK';     title: string }
+  | { type: 'CAPTURE_OK';     title: string; suggestions?: SearchResult[]; skippedEmbedding?: boolean }
   | { type: 'PAGE_STATUS';    captured: boolean; domain: string | null; blacklisted: boolean }
+  | { type: 'PIN_UPDATED';    id: number; pinned: boolean }
+  | { type: 'PURGE_OK';       deletedCount: number }
+  | { type: 'TOUCH_OK' }
   | { type: 'DELETE_OK' }
   | { type: 'ERROR';          message: string };
 

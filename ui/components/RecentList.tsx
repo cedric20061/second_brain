@@ -57,12 +57,28 @@ function RecentRow({ page }: { page: RecentPage }) {
     window.dispatchEvent(new CustomEvent('sb-page-deleted', { detail: { id: page.id } }));
   };
 
+  const handleTogglePin = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const res = await sendMessage({ type: 'TOGGLE_PIN', payload: { id: page.id } });
+    if (res.type === 'PIN_UPDATED') {
+      window.dispatchEvent(
+        new CustomEvent('sb-page-pinned', { detail: { id: res.id, pinned: res.pinned } }),
+      );
+    }
+  };
+
+  const handleOpen = () => {
+    sendMessage({ type: 'TOUCH_PAGE', payload: { id: page.id } }).catch(() => {});
+  };
+
   return (
     <a
       href={page.url}
       target="_blank"
       rel="noreferrer"
       style={s.row}
+      onClick={handleOpen}
       onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-hover)')}
       onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
     >
@@ -71,13 +87,26 @@ function RecentRow({ page }: { page: RecentPage }) {
       <div style={s.rowBody}>
         <div style={s.rowHeader}>
           <p style={s.rowTitle}>{page.title}</p>
-          <button
-            onClick={handleDelete}
-            style={s.deleteBtn}
-            title="Supprimer cette page"
-          >
-            ✕
-          </button>
+          <div style={s.rowActions}>
+            <button
+              onClick={handleTogglePin}
+              style={{
+                ...s.actionBtn,
+                color: page.pinned ? 'var(--accent)' : 'var(--text-muted)',
+                opacity: page.pinned ? 1 : 0.45,
+              }}
+              title={page.pinned ? 'Désépingler (soumise à la rétention)' : 'Épingler (protéger de la purge)'}
+            >
+              ★
+            </button>
+            <button
+              onClick={handleDelete}
+              style={s.actionBtn}
+              title="Supprimer cette page"
+            >
+              ✕
+            </button>
+          </div>
         </div>
         <div style={s.rowMeta}>
           <span style={s.rowDomain}>{domain}</span>
@@ -140,16 +169,17 @@ const s: Record<string, React.CSSProperties> = {
     marginBottom: 2,
   },
   rowHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  rowActions: { display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 },
   rowMeta: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
   rowDomain: { fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' },
   rowTime: { fontSize: 10, color: 'var(--text-muted)' },
-  deleteBtn: {
+  actionBtn: {
     background: 'none',
     border: 'none',
     color: 'var(--text-muted)',
     cursor: 'pointer',
-    fontSize: 10,
-    padding: '2px 5px',
+    fontSize: 11,
+    padding: '2px 4px',
     borderRadius: 'var(--radius-sm)',
     lineHeight: 1,
     opacity: 0.5,

@@ -17,9 +17,10 @@ CREATE OR REPLACE TRIGGER pages_search_vector_trigger
   BEFORE INSERT OR UPDATE ON pages
   FOR EACH ROW EXECUTE FUNCTION pages_search_vector_update();
 
--- Met à jour les pages déjà en base
+-- Met à jour uniquement les pages sans search_vector (évite de tout recalculer à chaque démarrage)
 UPDATE pages
-SET search_vector = to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(text_content, ''));
+SET search_vector = to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(text_content, ''))
+WHERE search_vector IS NULL;
 
 -- Index GIN : indispensable pour que la FTS soit rapide à 10k+ pages
 CREATE INDEX IF NOT EXISTS pages_fts_idx ON pages USING GIN(search_vector);

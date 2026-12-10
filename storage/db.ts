@@ -29,7 +29,8 @@ const migrations = [
   () => import('./migrations/001_init.sql?raw'),
   () => import('./migrations/002_add_keywords.sql?raw'),
   () => import('./migrations/003_add_fts.sql?raw'),
-  () => import('./migrations/004_add_clusters.sql?raw'), // ← nouveau
+  () => import('./migrations/004_add_clusters.sql?raw'),
+  () => import('./migrations/005_add_retention_and_dedup.sql?raw'),
 ];
 
 async function runMigrations(db: PGlite) {

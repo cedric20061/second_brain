@@ -36,7 +36,7 @@ export function useRecent(active: boolean, pageSize = DEFAULT_PAGE_SIZE) {
     }
   }, [hasMore, pages.length, pageSize]);
 
-  // Retire immédiatement la page supprimée de la liste
+  // Retire immédiatement la page supprimée ou met à jour son état d'épinglage
   useEffect(() => {
     const handlePageDeleted = (event: Event) => {
       const id = (event as CustomEvent<{ id?: number }>).detail?.id;
@@ -44,8 +44,20 @@ export function useRecent(active: boolean, pageSize = DEFAULT_PAGE_SIZE) {
         setPages((prev) => prev.filter((p) => p.id !== id));
       }
     };
+    const handlePagePinned = (event: Event) => {
+      const detail = (event as CustomEvent<{ id?: number; pinned?: boolean }>).detail;
+      if (typeof detail?.id === 'number' && typeof detail?.pinned === 'boolean') {
+        setPages((prev) =>
+          prev.map((p) => (p.id === detail.id ? { ...p, pinned: detail.pinned! } : p)),
+        );
+      }
+    };
     window.addEventListener('sb-page-deleted', handlePageDeleted);
-    return () => window.removeEventListener('sb-page-deleted', handlePageDeleted);
+    window.addEventListener('sb-page-pinned', handlePagePinned);
+    return () => {
+      window.removeEventListener('sb-page-deleted', handlePageDeleted);
+      window.removeEventListener('sb-page-pinned', handlePagePinned);
+    };
   }, []);
 
   useEffect(() => {

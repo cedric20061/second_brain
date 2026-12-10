@@ -8,6 +8,7 @@ export interface CaptureSettings {
   minWordCount: number;
   minReadTimeSeconds: number;
   minScrollPercent: number;
+  retentionDays: number; // 0 = désactivé
 }
 
 export const DEFAULT_SETTINGS: CaptureSettings = {
@@ -17,6 +18,7 @@ export const DEFAULT_SETTINGS: CaptureSettings = {
   minWordCount: 300,
   minReadTimeSeconds: 30,
   minScrollPercent: 30,
+  retentionDays: 90,
 };
 
 /**
