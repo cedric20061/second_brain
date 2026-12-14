@@ -6,7 +6,7 @@ export default defineConfig({
   manifest: {
     name: 'Second Brain',
     description: 'Moteur de mémoire personnelle augmentée',
-    version: '1.2.0',
+    version: '2.0.0',
     permissions: ['storage', 'sidePanel', 'contextMenus', 'activeTab', 'offscreen', 'alarms'],
     host_permissions: ['<all_urls>'],
     commands: {

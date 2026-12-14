@@ -1,4 +1,5 @@
 // ui/components/RecentList.tsx
+import { useState } from 'react';
 import { clusterColor } from '../styles/clusterColors';
 import type { RecentPage } from '../../storage/pagesRepository';
 import { sendMessage } from '../../messaging/messageTypes';
@@ -46,9 +47,11 @@ export function RecentList({ pages, loading, hasMore, onLoadMore }: RecentListPr
 }
 
 function RecentRow({ page }: { page: RecentPage }) {
+  const [showSummary, setShowSummary] = useState(false);
   const domain = new URL(page.url).hostname.replace('www.', '');
   const date = page.capturedAt ? new Date(page.capturedAt) : new Date();
   const time = date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const previewText = page.summary || page.excerpt;
 
   const handleDelete = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -109,9 +112,30 @@ function RecentRow({ page }: { page: RecentPage }) {
           </div>
         </div>
         <div style={s.rowMeta}>
-          <span style={s.rowDomain}>{domain}</span>
+          <div style={s.rowMetaLeft}>
+            <span style={s.rowDomain}>{domain}</span>
+            {previewText && (
+              <button
+                type="button"
+                style={s.summaryBtn}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setShowSummary((v) => !v);
+                }}
+              >
+                {showSummary ? 'Masquer ▴' : 'Résumé ▾'}
+              </button>
+            )}
+          </div>
           <span style={s.rowTime}>{time}</span>
         </div>
+        {showSummary && previewText && (
+          <div style={s.summaryBox}>
+            <span style={s.summaryLabel}>{page.summary ? 'Résumé' : 'Extrait'}</span>
+            <p style={s.summaryText}>{previewText}</p>
+          </div>
+        )}
       </div>
     </a>
   );
@@ -170,9 +194,39 @@ const s: Record<string, React.CSSProperties> = {
   },
   rowHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   rowActions: { display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 },
-  rowMeta: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
+  rowMeta: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
+  rowMetaLeft: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 },
   rowDomain: { fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' },
   rowTime: { fontSize: 10, color: 'var(--text-muted)' },
+  summaryBtn: {
+    background: 'none',
+    border: 'none',
+    color: 'var(--accent)',
+    fontSize: 10,
+    cursor: 'pointer',
+    padding: '0 2px',
+    fontFamily: 'var(--font-ui)',
+  },
+  summaryBox: {
+    marginTop: 6,
+    padding: '6px 8px',
+    background: 'var(--bg-surface)',
+    border: '1px solid var(--border)',
+    borderRadius: 'var(--radius-sm)',
+  },
+  summaryLabel: {
+    display: 'block',
+    fontSize: 9,
+    color: 'var(--accent)',
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+    marginBottom: 2,
+  },
+  summaryText: {
+    fontSize: 11,
+    color: 'var(--text-primary)',
+    lineHeight: 1.45,
+  },
   actionBtn: {
     background: 'none',
     border: 'none',

@@ -222,11 +222,13 @@ async function handleCheckPageStatus(url: string): Promise<ExtensionResponse> {
     ]);
 
     const captured = offscreenRes.type === 'PAGE_STATUS' ? offscreenRes.captured : false;
+    const summary = offscreenRes.type === 'PAGE_STATUS' ? (offscreenRes.summary ?? null) : null;
     return {
       type: 'PAGE_STATUS',
       captured,
       domain: extractDomain(url),
       blacklisted: isDomainBlacklisted(url, settings.blacklist),
+      summary,
     };
   } catch (err) {
     return { type: 'ERROR', message: (err as Error).message };

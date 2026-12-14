@@ -11,6 +11,7 @@ export interface RecentPage {
   url: string;
   title: string;
   excerpt: string | null;
+  summary: string | null;
   clusterId: number | null;
   capturedAt: number;
   pinned: boolean;
@@ -19,6 +20,7 @@ export interface RecentPage {
 export interface StoredPageMeta extends StoredPage {
   pinned: boolean;
   contentHash: string | null;
+  summary: string | null;
 }
 
 export async function savePage(
@@ -61,7 +63,7 @@ export async function savePage(
 export async function getPageByUrl(url: string): Promise<StoredPageMeta | null> {
   const db = await getDb();
   const result = await db.query<StoredPageMeta>(
-    `SELECT id, url, title, text_content AS "textContent", excerpt,
+    `SELECT id, url, title, text_content AS "textContent", excerpt, summary,
             site_name AS "siteName", byline, lang,
             pinned, content_hash AS "contentHash",
             extract(epoch from captured_at) * 1000 AS "capturedAt"
@@ -75,7 +77,7 @@ export async function getPageByUrl(url: string): Promise<StoredPageMeta | null> 
 export async function getPageByContentHash(contentHash: string): Promise<StoredPageMeta | null> {
   const db = await getDb();
   const result = await db.query<StoredPageMeta>(
-    `SELECT id, url, title, text_content AS "textContent", excerpt,
+    `SELECT id, url, title, text_content AS "textContent", excerpt, summary,
             site_name AS "siteName", byline, lang,
             pinned, content_hash AS "contentHash",
             extract(epoch from captured_at) * 1000 AS "capturedAt"
@@ -101,13 +103,19 @@ export async function saveKeywords(pageId: number, keywords: Keyword[]): Promise
   ]);
 }
 
+export async function saveSummary(pageId: number, summary: string): Promise<void> {
+  const db = await getDb();
+  await db.query(`UPDATE pages SET summary = $1 WHERE id = $2`, [summary, pageId]);
+}
+
 export async function getRecentPages(limit = 50, offset = 0): Promise<RecentPage[]> {
   const db = await getDb();
   const result = await db.query<{
     id: number; url: string; title: string;
-    excerpt: string | null; cluster_id: number | null; captured_at: number; pinned: boolean;
+    excerpt: string | null; summary: string | null; cluster_id: number | null;
+    captured_at: number; pinned: boolean;
   }>(
-    `SELECT id, url, title, excerpt, cluster_id, pinned,
+    `SELECT id, url, title, excerpt, summary, cluster_id, pinned,
             extract(epoch from captured_at) * 1000 AS captured_at
      FROM pages
      ORDER BY captured_at DESC
@@ -119,6 +127,7 @@ export async function getRecentPages(limit = 50, offset = 0): Promise<RecentPage
     url: r.url,
     title: r.title,
     excerpt: r.excerpt,
+    summary: r.summary ?? null,
     clusterId: r.cluster_id,
     capturedAt: Number(r.captured_at),
     pinned: Boolean(r.pinned),

@@ -14,6 +14,10 @@ import {
   removeDomainFromBlacklist,
 } from '../../storage/settingsStorage';
 import { sendMessage } from '../../messaging/messageTypes';
+import {
+  getSummarizerEngineInfo,
+  type SummarizerEngineInfo,
+} from '../../core/indexing/summarize';
 
 const MODE_OPTIONS: Array<{ value: CaptureMode; label: string; desc: string }> = [
   {
@@ -39,12 +43,14 @@ export default function Options() {
   const [newDomain, setNewDomain] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
   const [purgeStatus, setPurgeStatus] = useState<string | null>(null);
+  const [summarizerInfo, setSummarizerInfo] = useState<SummarizerEngineInfo | null>(null);
 
   useEffect(() => {
     getSettings().then((s) => {
       setSettings(s);
       setLoaded(true);
     });
+    getSummarizerEngineInfo().then(setSummarizerInfo);
   }, []);
 
   const flashSaved = () => {
@@ -296,6 +302,42 @@ export default function Options() {
           </div>
         </section>
 
+        {/* 6. Moteur de résumé */}
+        <section style={s.card}>
+          <div style={s.engineHeader}>
+            <h2 style={{ ...s.sectionTitle, marginBottom: 0 }}>Moteur de résumé local</h2>
+            {summarizerInfo && (
+              <span
+                style={{
+                  ...s.engineBadge,
+                  ...(summarizerInfo.engine === 'chrome-gemini-nano'
+                    ? s.engineBadgeGemini
+                    : s.engineBadgeMinilm),
+                }}
+              >
+                {summarizerInfo.engine === 'chrome-gemini-nano'
+                  ? 'Gemini Nano (navigateur)'
+                  : 'Embeddings MiniLM'}
+              </span>
+            )}
+          </div>
+          {!summarizerInfo ? (
+            <p style={{ ...s.muted, marginTop: 8 }}>Détection du moteur de résumé…</p>
+          ) : summarizerInfo.engine === 'chrome-gemini-nano' ? (
+            <p style={{ ...s.sectionDesc, marginTop: 8, marginBottom: 0 }}>
+              Ton navigateur donne accès à l’API <code style={s.code}>Summarizer</code> (Gemini Nano en local). Les
+              résumés sont générés automatiquement par ce modèle intégré, sans quitter ta machine.
+            </p>
+          ) : (
+            <p style={{ ...s.sectionDesc, marginTop: 8, marginBottom: 0 }}>
+              L’API <code style={s.code}>Summarizer</code> (Gemini Nano) n’est pas disponible sur ce navigateur (statut
+              : <code style={s.code}>{summarizerInfo.chromeApiStatus}</code>). Second Brain utilise donc le{' '}
+              <strong>résumé extractif par embeddings (MiniLM)</strong> pour sélectionner localement les 3 phrases les
+              plus représentatives de chaque page.
+            </p>
+          )}
+        </section>
+
         <footer style={s.footer}>
           <button type="button" onClick={handleReset} style={s.secondaryBtn}>
             Réinitialiser les valeurs par défaut
@@ -429,5 +471,29 @@ const s: Record<string, React.CSSProperties> = {
     padding: '2px 6px',
   },
   muted: { fontSize: 12, color: 'var(--text-muted)' },
+  engineHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+    flexWrap: 'wrap',
+  },
+  engineBadge: {
+    fontSize: 11,
+    fontFamily: 'var(--font-mono)',
+    padding: '3px 8px',
+    borderRadius: 'var(--radius-sm)',
+    border: '1px solid var(--border)',
+  },
+  engineBadgeGemini: {
+    color: 'var(--success)',
+    background: 'rgba(63, 185, 80, 0.12)',
+    borderColor: 'rgba(63, 185, 80, 0.35)',
+  },
+  engineBadgeMinilm: {
+    color: 'var(--accent)',
+    background: 'var(--accent-dim)',
+    borderColor: 'rgba(124, 106, 247, 0.4)',
+  },
   footer: { display: 'flex', justifyContent: 'flex-end', marginTop: 4 },
 };

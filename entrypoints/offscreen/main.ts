@@ -16,6 +16,7 @@ import {
   purgeOldPages,
 } from '../../storage/pagesRepository';
 import { indexPage } from '../../core/indexing/indexPage';
+import { findClosestSentence } from '../../core/indexing/summarize';
 import { hybridSearch } from '../../core/search/hybridSearch';
 import { findSimilarPages } from '../../storage/embeddingsRepository';
 import { runClustering } from '../../core/graph/clustering';
@@ -55,6 +56,7 @@ async function handleOffscreenMessage(message: OffscreenMessage): Promise<Extens
         captured: Boolean(existing),
         domain: null,
         blacklisted: false,
+        summary: existing?.summary ?? null,
       };
     }
 
@@ -126,7 +128,12 @@ async function handleCapture(
   const existingByUrl = await getPageByUrl(normalizedPage.url);
   if (existingByUrl && existingByUrl.contentHash === contentHash) {
     await touchPage(existingByUrl.id);
-    return { type: 'CAPTURE_OK', title: existingByUrl.title, skippedEmbedding: true };
+    return {
+      type: 'CAPTURE_OK',
+      title: existingByUrl.title,
+      summary: existingByUrl.summary ?? null,
+      skippedEmbedding: true,
+    };
   }
 
   // Déduplication miroir : même contenu exact déjà indexé sous une autre URL
@@ -134,31 +141,57 @@ async function handleCapture(
     const existingByHash = await getPageByContentHash(contentHash);
     if (existingByHash) {
       await touchPage(existingByHash.id);
-      return { type: 'CAPTURE_OK', title: existingByHash.title, skippedEmbedding: true };
+      return {
+        type: 'CAPTURE_OK',
+        title: existingByHash.title,
+        summary: existingByHash.summary ?? null,
+        skippedEmbedding: true,
+      };
     }
   }
 
   const stored = await savePage(normalizedPage, contentHash);
-  const embedding = await indexPage(stored);
+  const { embedding, keywords, summary } = await indexPage(stored);
   graphCache = null;
 
   let suggestions: SearchResult[] | undefined;
   if (embedding) {
     const similar = await findSimilarPages(embedding, 4);
-    suggestions = similar
+    const filtered = similar
       .filter((s) => s.url !== normalizedPage.url && s.similarity > 0.65)
-      .slice(0, 3)
-      .map((s) => ({
-        id: s.id,
-        url: s.url,
-        title: s.title,
-        excerpt: s.excerpt ?? '',
-        siteName: s.site_name ?? null,
-        capturedAt: s.captured_at,
-        score: s.similarity,
-        vectorScore: s.similarity,
-      }));
+      .slice(0, 3);
+
+    const currentTermSet = new Set(keywords.map((k) => k.term));
+
+    suggestions = await Promise.all(
+      filtered.map(async (s) => {
+        const candidateKeywords = Array.isArray(s.keywords) ? s.keywords : [];
+        const commonKeywords = candidateKeywords
+          .map((k) => k.term)
+          .filter((term) => currentTermSet.has(term))
+          .slice(0, 4);
+
+        const candidateText = s.summary || s.excerpt || '';
+        const closestSentence = candidateText
+          ? await findClosestSentence(embedding, candidateText).catch(() => null)
+          : null;
+
+        return {
+          id: s.id,
+          url: s.url,
+          title: s.title,
+          excerpt: s.excerpt ?? '',
+          summary: s.summary ?? null,
+          siteName: s.site_name ?? null,
+          capturedAt: s.captured_at,
+          score: s.similarity,
+          vectorScore: s.similarity,
+          commonKeywords,
+          closestSentence,
+        };
+      }),
+    );
   }
 
-  return { type: 'CAPTURE_OK', title: stored.title, suggestions };
+  return { type: 'CAPTURE_OK', title: stored.title, summary: summary || null, suggestions };
 }

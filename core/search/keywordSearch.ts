@@ -16,6 +16,7 @@ export async function keywordSearch(query: string, limit = 20): Promise<SearchRe
     url: string;
     title: string;
     excerpt: string;
+    summary: string | null;
     site_name: string | null;
     captured_at: number;
     keyword_score: number;
@@ -25,6 +26,7 @@ export async function keywordSearch(query: string, limit = 20): Promise<SearchRe
        p.url,
        p.title,
        p.excerpt,
+       p.summary,
        p.site_name,
        extract(epoch from p.captured_at) * 1000 AS captured_at,
        ts_rank_cd(p.search_vector, query) AS keyword_score
@@ -41,6 +43,7 @@ export async function keywordSearch(query: string, limit = 20): Promise<SearchRe
     url: row.url,
     title: row.title,
     excerpt: row.excerpt,
+    summary: row.summary ?? null,
     siteName: row.site_name,
     capturedAt: Number(row.captured_at),
     score: row.keyword_score,

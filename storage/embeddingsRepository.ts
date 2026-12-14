@@ -23,12 +23,14 @@ export async function findSimilarPages(embedding: number[], limit = 20) {
     title: string;
     url: string;
     excerpt: string;
+    summary: string | null;
+    keywords: Array<{ term: string; score: number }> | null;
     site_name: string | null;
     captured_at: number;
     similarity: number;
   }>(
     `SELECT
-       p.id, p.title, p.url, p.excerpt, p.site_name,
+       p.id, p.title, p.url, p.excerpt, p.summary, p.keywords, p.site_name,
        extract(epoch from p.captured_at) * 1000 AS captured_at,
        1 - (pe.embedding <=> $1) AS similarity
      FROM page_embeddings pe

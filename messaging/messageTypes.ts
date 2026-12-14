@@ -34,8 +34,8 @@ export type ExtensionResponse =
   | { type: 'GRAPH_DATA';     graph: SerializedGraph | null }
   | { type: 'STATS_DATA';     stats: DashboardStats }
   | { type: 'RECENT_DATA';    pages: RecentPage[] }
-  | { type: 'CAPTURE_OK';     title: string; suggestions?: SearchResult[]; skippedEmbedding?: boolean }
-  | { type: 'PAGE_STATUS';    captured: boolean; domain: string | null; blacklisted: boolean }
+  | { type: 'CAPTURE_OK';     title: string; summary?: string | null; suggestions?: SearchResult[]; skippedEmbedding?: boolean }
+  | { type: 'PAGE_STATUS';    captured: boolean; domain: string | null; blacklisted: boolean; summary?: string | null }
   | { type: 'PIN_UPDATED';    id: number; pinned: boolean }
   | { type: 'PURGE_OK';       deletedCount: number }
   | { type: 'TOUCH_OK' }

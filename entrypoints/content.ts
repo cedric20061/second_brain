@@ -174,7 +174,7 @@ function injectToast(message: string, variant: 'success' | 'info' | 'error') {
   setTimeout(() => host.remove(), 3200);
 }
 
-// ── Widget de suggestions ─────────────────────────────────────────────────
+// ── Widget de suggestions (« Pourquoi ce lien ? ») ────────────────────────
 
 function injectSuggestionWidget(results: SearchResult[]) {
   // Évite les doublons si le widget est déjà présent
@@ -194,7 +194,7 @@ function injectSuggestionWidget(results: SearchResult[]) {
       background: #161B22;
       border: 1px solid #21262D;
       border-radius: 8px;
-      width: 280px;
+      width: 310px;
       box-shadow: 0 8px 24px rgba(0,0,0,0.5);
       overflow: hidden;
       animation: slideIn 0.2s ease;
@@ -215,29 +215,77 @@ function injectSuggestionWidget(results: SearchResult[]) {
       border-radius:3px; line-height:1;
     }
     .close:hover { color:#8B949E; }
-    .item {
-      display: block; padding: 8px 12px;
-      text-decoration: none; color: inherit;
-      border-bottom: 1px solid #161B22;
+    .item-wrap {
+      border-bottom: 1px solid #21262D;
       transition: background 0.1s;
     }
-    .item:last-child { border-bottom: none; }
-    .item:hover { background: #1C2128; }
+    .item-wrap:last-of-type { border-bottom: none; }
+    .item-wrap:hover { background: #1C2128; }
+    .item {
+      display: block; padding: 8px 12px 4px;
+      text-decoration: none; color: inherit;
+    }
+    .item-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      margin-bottom: 2px;
+    }
     .item-title {
       font-size: 12px; color: #E6EDF3; font-weight: 500;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      display: block; margin-bottom: 2px;
+      flex: 1;
+    }
+    .item-score {
+      font-size: 10px; color: #7C6AF7; background: rgba(124,106,247,0.15);
+      padding: 1px 5px; border-radius: 3px; font-family: 'SF Mono', monospace;
+      flex-shrink: 0;
     }
     .item-domain {
       font-size: 10px; color: #484F58;
       font-family: 'SF Mono', monospace;
+    }
+    .why-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 2px 12px 8px; flex-wrap: wrap;
+    }
+    .chips { display: flex; gap: 4px; flex-wrap: wrap; }
+    .chip {
+      font-size: 9px; color: #E3A952; background: rgba(227,169,82,0.12);
+      padding: 1px 5px; border-radius: 3px; font-family: 'SF Mono', monospace;
+    }
+    .why-btn {
+      background: none; border: none; color: #8B949E;
+      font-size: 10px; cursor: pointer; padding: 1px 4px;
+      margin-left: auto;
+    }
+    .why-btn:hover { color: #E6EDF3; }
+    .why-box {
+      display: none;
+      margin: 0 12px 8px;
+      padding: 7px 9px;
+      background: #0D1117;
+      border: 1px solid #21262D;
+      border-radius: 5px;
+      font-size: 11px;
+      color: #8B949E;
+      line-height: 1.45;
+    }
+    .why-box.open { display: block; }
+    .why-label {
+      font-size: 9px; color: #7C6AF7; text-transform: uppercase;
+      letter-spacing: 0.04em; margin-bottom: 3px; display: block;
+    }
+    .why-quote {
+      color: #E6EDF3; font-style: italic; margin-bottom: 5px; display: block;
     }
     .progress {
       height: 2px; background: #21262D;
     }
     .progress-bar {
       height: 2px; background: #7C6AF7;
-      animation: shrink 8s linear forwards;
+      animation: shrink 10s linear forwards;
+    }
+    .widget.paused .progress-bar {
+      animation-play-state: paused;
     }
     @keyframes shrink { from{width:100%} to{width:0%} }
   `;
@@ -260,21 +308,81 @@ function injectSuggestionWidget(results: SearchResult[]) {
 
   widget.appendChild(header);
 
+  let isExpanded = false;
+
   for (const r of results) {
     const domain = new URL(r.url).hostname.replace('www.', '');
+    const pct = Math.round(r.score * 100);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'item-wrap';
+
     const item = document.createElement('a');
     item.className = 'item';
     item.href = r.url;
     item.target = '_blank';
     item.rel = 'noreferrer';
     item.innerHTML = `
-      <span class="item-title">${escapeHtml(r.title)}</span>
+      <div class="item-top">
+        <span class="item-title">${escapeHtml(r.title)}</span>
+        <span class="item-score">${pct}%</span>
+      </div>
       <span class="item-domain">${escapeHtml(domain)}</span>
     `;
-    widget.appendChild(item);
+    wrap.appendChild(item);
+
+    const hasKeywords = r.commonKeywords && r.commonKeywords.length > 0;
+    const hasDetail = Boolean(r.closestSentence || r.summary);
+
+    if (hasKeywords || hasDetail) {
+      const bar = document.createElement('div');
+      bar.className = 'why-bar';
+
+      if (hasKeywords) {
+        const chips = document.createElement('div');
+        chips.className = 'chips';
+        chips.innerHTML = r.commonKeywords!
+          .map((kw) => `<span class="chip">${escapeHtml(kw)}</span>`)
+          .join('');
+        bar.appendChild(chips);
+      }
+
+      if (hasDetail) {
+        const whyBox = document.createElement('div');
+        whyBox.className = 'why-box';
+
+        let detailHtml = '';
+        if (r.closestSentence) {
+          detailHtml += `<span class="why-label">Passage proche</span><span class="why-quote">« ${escapeHtml(r.closestSentence)} »</span>`;
+        }
+        if (r.summary && r.summary !== r.closestSentence) {
+          detailHtml += `<span class="why-label">Résumé</span><span>${escapeHtml(r.summary)}</span>`;
+        }
+        whyBox.innerHTML = detailHtml;
+
+        const whyBtn = document.createElement('button');
+        whyBtn.className = 'why-btn';
+        whyBtn.textContent = 'Pourquoi ? ▾';
+        whyBtn.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const open = whyBox.classList.toggle('open');
+          whyBtn.textContent = open ? 'Masquer ▴' : 'Pourquoi ? ▾';
+          isExpanded = open || Boolean(widget.querySelector('.why-box.open'));
+          if (isExpanded) widget.classList.add('paused');
+        };
+        bar.appendChild(whyBtn);
+        wrap.appendChild(bar);
+        wrap.appendChild(whyBox);
+      } else {
+        wrap.appendChild(bar);
+      }
+    }
+
+    widget.appendChild(wrap);
   }
 
-  // Barre de progression auto-fermeture (8 secondes)
+  // Barre de progression auto-fermeture (10 secondes, en pause au survol ou si ouvert)
   const progress = document.createElement('div');
   progress.className = 'progress';
   const bar = document.createElement('div');
@@ -282,10 +390,38 @@ function injectSuggestionWidget(results: SearchResult[]) {
   progress.appendChild(bar);
   widget.appendChild(progress);
 
+  let hovered = false;
+  let remainingMs = 10000;
+  let lastTick = Date.now();
+
+  widget.addEventListener('mouseenter', () => {
+    hovered = true;
+    widget.classList.add('paused');
+  });
+  widget.addEventListener('mouseleave', () => {
+    hovered = false;
+    if (!isExpanded) widget.classList.remove('paused');
+    lastTick = Date.now();
+  });
+
+  const timer = window.setInterval(() => {
+    if (!document.getElementById('sb-widget-host')) {
+      window.clearInterval(timer);
+      return;
+    }
+    const now = Date.now();
+    if (!hovered && !isExpanded) {
+      remainingMs -= now - lastTick;
+      if (remainingMs <= 0) {
+        window.clearInterval(timer);
+        host.remove();
+      }
+    }
+    lastTick = now;
+  }, 250);
+
   shadow.appendChild(style);
   shadow.appendChild(widget);
-
-  setTimeout(() => host.remove(), 8000);
 }
 
 function escapeHtml(str: string): string {

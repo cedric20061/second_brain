@@ -1,4 +1,5 @@
 // ui/components/ResultCard.tsx
+import { useState } from 'react';
 import type { SearchResult } from '../../core/types';
 import { sendMessage } from '../../messaging/messageTypes';
 
@@ -10,9 +11,11 @@ interface ResultCardProps {
 }
 
 export function ResultCard({ result, query, showDelete = false, onDelete }: ResultCardProps) {
+  const [showSummary, setShowSummary] = useState(false);
   const domain = new URL(result.url).hostname.replace('www.', '');
   const ago = formatAgo(result.capturedAt);
   const scorePercent = Math.round(result.score * 100);
+  const previewText = result.summary || result.excerpt;
 
   const handleDelete = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -57,14 +60,39 @@ export function ResultCard({ result, query, showDelete = false, onDelete }: Resu
       {/* URL */}
       <span style={styles.url}>{domain}</span>
 
-      {/* Extrait */}
-      {result.excerpt && (
+      {/* Extrait compact (quand le résumé n'est pas déplié) */}
+      {!showSummary && result.excerpt && (
         <p style={styles.excerpt}>{result.excerpt.slice(0, 120)}…</p>
       )}
 
-      {/* Footer : date + mots-clés matchés */}
+      {/* Résumé dépliable */}
+      {showSummary && previewText && (
+        <div style={styles.summaryBox}>
+          <span style={styles.summaryLabel}>
+            {result.summary ? 'Résumé' : 'Extrait'}
+          </span>
+          <p style={styles.summaryText}>{previewText}</p>
+        </div>
+      )}
+
+      {/* Footer : date + bouton résumé + mots-clés matchés */}
       <div style={styles.footer}>
-        <span style={styles.meta}>{ago}</span>
+        <div style={styles.footerLeft}>
+          <span style={styles.meta}>{ago}</span>
+          {previewText && (
+            <button
+              type="button"
+              style={styles.summaryToggle}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setShowSummary((v) => !v);
+              }}
+            >
+              {showSummary ? 'Masquer ▴' : 'Résumé ▾'}
+            </button>
+          )}
+        </div>
         {result.matchedTerms && result.matchedTerms.length > 0 && (
           <div style={styles.terms}>
             {result.matchedTerms.slice(0, 4).map((t) => (
@@ -174,6 +202,40 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
+  },
+  footerLeft: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+  },
+  summaryToggle: {
+    background: 'none',
+    border: 'none',
+    color: 'var(--accent)',
+    fontSize: 11,
+    cursor: 'pointer',
+    padding: '1px 4px',
+    fontFamily: 'var(--font-ui)',
+  },
+  summaryBox: {
+    background: 'var(--bg-surface)',
+    border: '1px solid var(--border)',
+    borderRadius: 'var(--radius-sm)',
+    padding: '7px 9px',
+    marginBottom: 8,
+  },
+  summaryLabel: {
+    display: 'block',
+    fontSize: 9,
+    color: 'var(--accent)',
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+    marginBottom: 3,
+  },
+  summaryText: {
+    fontSize: 12,
+    color: 'var(--text-primary)',
+    lineHeight: 1.5,
   },
   meta: {
     fontSize: 11,

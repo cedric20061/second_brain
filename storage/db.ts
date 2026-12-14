@@ -31,6 +31,7 @@ const migrations = [
   () => import('./migrations/003_add_fts.sql?raw'),
   () => import('./migrations/004_add_clusters.sql?raw'),
   () => import('./migrations/005_add_retention_and_dedup.sql?raw'),
+  () => import('./migrations/006_add_summary.sql?raw'),
 ];
 
 async function runMigrations(db: PGlite) {

@@ -19,6 +19,7 @@ interface CurrentTabState {
   domain: string | null;
   captured: boolean;
   blacklisted: boolean;
+  summary: string | null;
 }
 
 export default function Popup() {
@@ -26,6 +27,7 @@ export default function Popup() {
   const hasQuery = query.trim().length > 0;
   const recent = useRecent(!hasQuery, 5);
   const [tabState, setTabState] = useState<CurrentTabState | null>(null);
+  const [showTabSummary, setShowTabSummary] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
@@ -40,6 +42,7 @@ export default function Popup() {
           domain: res.domain,
           captured: res.captured,
           blacklisted: res.blacklisted,
+          summary: res.summary ?? null,
         });
       }
     });
@@ -55,7 +58,11 @@ export default function Popup() {
     });
     setActionBusy(false);
     if (res.type === 'CAPTURE_OK') {
-      setTabState((prev) => (prev ? { ...prev, captured: true } : prev));
+      setTabState((prev) =>
+        prev
+          ? { ...prev, captured: true, summary: res.summary ?? prev.summary }
+          : prev,
+      );
       setActionFeedback('Page mémorisée');
     } else if (res.type === 'ERROR') {
       setActionFeedback(res.message);
@@ -132,7 +139,27 @@ export default function Popup() {
               {tabState.blacklisted ? 'Site exclu' : 'Ignorer ce site'}
             </button>
           )}
+          {tabState.summary && (
+            <button
+              style={{
+                ...styles.pageBtn,
+                ...(showTabSummary ? styles.pageBtnAccent : {}),
+              }}
+              onClick={() => setShowTabSummary((v) => !v)}
+              title="Voir le résumé de cette page"
+            >
+              {showTabSummary ? 'Résumé ▴' : 'Résumé ▾'}
+            </button>
+          )}
           {actionFeedback && <span style={styles.feedback}>{actionFeedback}</span>}
+        </div>
+      )}
+
+      {/* Résumé de la page courante (si mémorisée) */}
+      {tabState?.summary && showTabSummary && (
+        <div style={styles.currentSummaryBox}>
+          <span style={styles.currentSummaryLabel}>Résumé de cette page</span>
+          <p style={styles.currentSummaryText}>{tabState.summary}</p>
         </div>
       )}
 
@@ -242,6 +269,30 @@ const styles: Record<string, React.CSSProperties> = {
   pageBtnDanger: {
     borderColor: 'rgba(248, 81, 73, 0.4)',
     color: 'var(--error)',
+  },
+  pageBtnAccent: {
+    borderColor: 'rgba(124, 106, 247, 0.5)',
+    color: 'var(--accent)',
+  },
+  currentSummaryBox: {
+    padding: '8px 12px',
+    borderBottom: '1px solid var(--border)',
+    background: 'var(--bg-base)',
+    maxHeight: 130,
+    overflowY: 'auto',
+  },
+  currentSummaryLabel: {
+    display: 'block',
+    fontSize: 9,
+    color: 'var(--accent)',
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+    marginBottom: 3,
+  },
+  currentSummaryText: {
+    fontSize: 12,
+    color: 'var(--text-primary)',
+    lineHeight: 1.45,
   },
   feedback: {
     fontSize: 11,

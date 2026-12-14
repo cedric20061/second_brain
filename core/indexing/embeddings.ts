@@ -30,3 +30,17 @@ export async function generateEmbedding(text: string): Promise<number[]> {
   });
   return Array.from(output.data as Float32Array);
 }
+
+/**
+ * Calcule les embeddings d'un lot de phrases en une seule passe (beaucoup plus rapide qu'une boucle).
+ */
+export async function generateEmbeddings(texts: string[]): Promise<number[][]> {
+  if (texts.length === 0) return [];
+  const model = await getModel();
+  const truncated = texts.map((t) => t.slice(0, 512));
+  const output = await model(truncated, {
+    pooling: 'mean',
+    normalize: true,
+  });
+  return output.tolist() as number[][];
+}
