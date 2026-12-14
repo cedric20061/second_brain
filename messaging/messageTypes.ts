@@ -2,6 +2,8 @@
 import type { ExtractedPage, SearchResult } from '../core/types';
 import type { DashboardStats } from '../storage/statsRepository';
 import type { RecentPage } from '../storage/pagesRepository';
+import type { CreateCardInput, RememberCard } from '../storage/cardsRepository';
+import type { ReviewRating } from '../core/remember/sm2';
 import type { SerializedGraph } from '../core/graph/buildGraph';
 
 export type ExtensionMessage =
@@ -15,7 +17,12 @@ export type ExtensionMessage =
   | { type: 'DELETE_PAGE';        payload: { id: number } }
   | { type: 'TOUCH_PAGE';         payload: { id: number } }
   | { type: 'TOGGLE_PIN';         payload: { id: number } }
-  | { type: 'PURGE_OLD_PAGES';    payload?: { retentionDays?: number } };
+  | { type: 'PURGE_OLD_PAGES';    payload?: { retentionDays?: number } }
+  | { type: 'CREATE_CARD';        payload: CreateCardInput }
+  | { type: 'GET_CARDS';          payload?: { filter?: 'all' | 'due' } }
+  | { type: 'UPDATE_CARD';        payload: { id: number; content: string; note?: string | null } }
+  | { type: 'REVIEW_CARD';        payload: { id: number; rating: ReviewRating } }
+  | { type: 'DELETE_CARD';        payload: { id: number } };
 
 export type OffscreenMessage = ExtensionMessage & { target: 'offscreen' };
 
@@ -40,6 +47,9 @@ export type ExtensionResponse =
   | { type: 'PURGE_OK';       deletedCount: number }
   | { type: 'TOUCH_OK' }
   | { type: 'DELETE_OK' }
+  | { type: 'CARD_DATA';      card: RememberCard }
+  | { type: 'CARDS_DATA';     cards: RememberCard[]; dueCount: number }
+  | { type: 'CARD_DELETED' }
   | { type: 'ERROR';          message: string };
 
 export function sendMessage(message: ExtensionMessage): Promise<ExtensionResponse> {

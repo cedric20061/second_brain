@@ -12,6 +12,7 @@ import { addDomainToBlacklist, getSettings } from '../storage/settingsStorage';
 
 const MENU_CAPTURE_PAGE = 'sb-capture-page';
 const MENU_BLACKLIST_DOMAIN = 'sb-blacklist-domain';
+const MENU_REMEMBER_SELECTION = 'sb-remember-selection';
 const ALARM_RETENTION_PURGE = 'sb-retention-purge';
 const OFFSCREEN_PATH = 'offscreen.html';
 
@@ -30,6 +31,11 @@ export default defineBackground(() => {
         id: MENU_BLACKLIST_DOMAIN,
         title: 'Ne plus capturer ce site',
         contexts: ['page'],
+      });
+      browser.contextMenus.create({
+        id: MENU_REMEMBER_SELECTION,
+        title: 'Retenir ceci (Remember)',
+        contexts: ['selection'],
       });
     });
 
@@ -56,6 +62,32 @@ export default defineBackground(() => {
 
     if (info.menuItemId === MENU_CAPTURE_PAGE) {
       triggerManualCapture(tab.id, true);
+    } else if (info.menuItemId === MENU_REMEMBER_SELECTION) {
+      const selection = info.selectionText?.trim();
+      if (!selection) return;
+      forwardToOffscreen({
+        type: 'CREATE_CARD',
+        payload: {
+          content: selection,
+          source: 'highlight',
+          pageTitle: tab.title ?? null,
+          pageUrl: tab.url ?? null,
+        },
+      }).then((res) => {
+        if (res.type === 'CARD_DATA') {
+          sendTabMessage(tab.id!, {
+            type: 'SHOW_TOAST',
+            message: 'Carte ajoutée à Remember',
+            variant: 'success',
+          });
+        } else if (res.type === 'ERROR') {
+          sendTabMessage(tab.id!, {
+            type: 'SHOW_TOAST',
+            message: res.message,
+            variant: 'error',
+          });
+        }
+      });
     } else if (info.menuItemId === MENU_BLACKLIST_DOMAIN && tab.url) {
       const domain = extractDomain(tab.url);
       if (domain) {

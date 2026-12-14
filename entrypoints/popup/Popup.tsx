@@ -28,6 +28,7 @@ export default function Popup() {
   const recent = useRecent(!hasQuery, 5);
   const [tabState, setTabState] = useState<CurrentTabState | null>(null);
   const [showTabSummary, setShowTabSummary] = useState(false);
+  const [tabCardCreated, setTabCardCreated] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
@@ -83,6 +84,23 @@ export default function Popup() {
       setActionFeedback(`${tabState.domain} exclu`);
     }
     setActionBusy(false);
+  };
+
+  const handleCreateTabCard = async () => {
+    if (!tabState?.summary || tabCardCreated) return;
+    const res = await sendMessage({
+      type: 'CREATE_CARD',
+      payload: {
+        content: tabState.summary,
+        source: 'summary',
+        pageUrl: tabState.url,
+        pageTitle: tabState.domain,
+      },
+    });
+    if (res.type === 'CARD_DATA') {
+      setTabCardCreated(true);
+      setActionFeedback('Carte ajoutée à Remember');
+    }
   };
 
   return (
@@ -158,7 +176,18 @@ export default function Popup() {
       {/* Résumé de la page courante (si mémorisée) */}
       {tabState?.summary && showTabSummary && (
         <div style={styles.currentSummaryBox}>
-          <span style={styles.currentSummaryLabel}>Résumé de cette page</span>
+          <div style={styles.currentSummaryHeader}>
+            <span style={styles.currentSummaryLabel}>Résumé de cette page</span>
+            <button
+              type="button"
+              style={styles.cardBtn}
+              onClick={handleCreateTabCard}
+              disabled={tabCardCreated}
+              title="Transformer ce résumé en carte Remember"
+            >
+              {tabCardCreated ? '✓ Carte créée' : '+ Carte'}
+            </button>
+          </div>
           <p style={styles.currentSummaryText}>{tabState.summary}</p>
         </div>
       )}
@@ -281,13 +310,28 @@ const styles: Record<string, React.CSSProperties> = {
     maxHeight: 130,
     overflowY: 'auto',
   },
+  currentSummaryHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
   currentSummaryLabel: {
     display: 'block',
     fontSize: 9,
     color: 'var(--accent)',
     textTransform: 'uppercase',
     letterSpacing: '0.04em',
-    marginBottom: 3,
+  },
+  cardBtn: {
+    background: 'none',
+    border: '1px solid var(--border)',
+    borderRadius: 3,
+    color: 'var(--text-secondary)',
+    fontSize: 10,
+    padding: '1px 6px',
+    cursor: 'pointer',
+    fontFamily: 'var(--font-ui)',
   },
   currentSummaryText: {
     fontSize: 12,

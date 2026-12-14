@@ -12,10 +12,31 @@ interface ResultCardProps {
 
 export function ResultCard({ result, query, showDelete = false, onDelete }: ResultCardProps) {
   const [showSummary, setShowSummary] = useState(false);
+  const [cardCreated, setCardCreated] = useState(false);
   const domain = new URL(result.url).hostname.replace('www.', '');
   const ago = formatAgo(result.capturedAt);
   const scorePercent = Math.round(result.score * 100);
   const previewText = result.summary || result.excerpt;
+
+  const handleCreateCard = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!previewText || cardCreated) return;
+    const res = await sendMessage({
+      type: 'CREATE_CARD',
+      payload: {
+        content: previewText,
+        source: 'summary',
+        pageId: result.id,
+        pageTitle: result.title,
+        pageUrl: result.url,
+      },
+    });
+    if (res.type === 'CARD_DATA') {
+      setCardCreated(true);
+      window.dispatchEvent(new CustomEvent('sb-card-created'));
+    }
+  };
 
   const handleDelete = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -68,9 +89,20 @@ export function ResultCard({ result, query, showDelete = false, onDelete }: Resu
       {/* Résumé dépliable */}
       {showSummary && previewText && (
         <div style={styles.summaryBox}>
-          <span style={styles.summaryLabel}>
-            {result.summary ? 'Résumé' : 'Extrait'}
-          </span>
+          <div style={styles.summaryHeader}>
+            <span style={styles.summaryLabel}>
+              {result.summary ? 'Résumé' : 'Extrait'}
+            </span>
+            <button
+              type="button"
+              style={styles.cardBtn}
+              onClick={handleCreateCard}
+              disabled={cardCreated}
+              title="Transformer en carte Remember"
+            >
+              {cardCreated ? '✓ Carte créée' : '+ Carte'}
+            </button>
+          </div>
           <p style={styles.summaryText}>{previewText}</p>
         </div>
       )}
@@ -224,13 +256,28 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '7px 9px',
     marginBottom: 8,
   },
+  summaryHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 3,
+  },
   summaryLabel: {
     display: 'block',
     fontSize: 9,
     color: 'var(--accent)',
     textTransform: 'uppercase',
     letterSpacing: '0.04em',
-    marginBottom: 3,
+  },
+  cardBtn: {
+    background: 'none',
+    border: '1px solid var(--border)',
+    borderRadius: 3,
+    color: 'var(--text-secondary)',
+    fontSize: 10,
+    padding: '1px 6px',
+    cursor: 'pointer',
+    fontFamily: 'var(--font-ui)',
   },
   summaryText: {
     fontSize: 12,

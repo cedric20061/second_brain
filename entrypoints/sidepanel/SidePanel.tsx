@@ -4,16 +4,18 @@ import { useState, useCallback } from 'react';
 import { useSearch } from '../../ui/hooks/useSearch';
 import { useStats } from '../../ui/hooks/useStats';
 import { useRecent } from '../../ui/hooks/useRecent';
+import { useCards } from '../../ui/hooks/useCards';
 import { SearchBar } from '../../ui/components/SearchBar';
 import { ResultCard } from '../../ui/components/ResultCard';
 import { EmptyState } from '../../ui/components/EmptyState';
 import { GraphView } from '../../ui/components/GraphView';
 import { Dashboard } from '../../ui/components/Dashboard';
 import { RecentList } from '../../ui/components/RecentList';
+import { RememberView } from '../../ui/components/RememberView';
 import { sendMessage } from '../../messaging/messageTypes';
 import type { SerializedGraph } from '../../core/graph/buildGraph';
 
-type Tab = 'search' | 'recent' | 'graph' | 'stats';
+type Tab = 'search' | 'recent' | 'remember' | 'graph' | 'stats';
 
 export default function SidePanel() {
   const [tab, setTab] = useState<Tab>('search');
@@ -21,6 +23,15 @@ export default function SidePanel() {
   const { stats, loading: statsLoading, refresh: refreshStats } = useStats(tab === 'stats');
   const { pages, loading: recentLoading, hasMore, loadMore } = useRecent(tab === 'recent');
   const searchRecent = useRecent(tab === 'search' && !query.trim(), 5);
+  const {
+    cards,
+    dueCount,
+    loading: cardsLoading,
+    create: createCard,
+    update: updateCard,
+    review: reviewCard,
+    remove: deleteCard,
+  } = useCards(tab === 'remember');
   const [graphData, setGraphData] = useState<SerializedGraph | null>(null);
   const [graphLoading, setGraphLoading] = useState(false);
 
@@ -31,11 +42,12 @@ export default function SidePanel() {
     if (res.type === 'GRAPH_DATA') setGraphData(res.graph);
   }, []);
 
-  const TABS: { id: Tab; label: string }[] = [
-    { id: 'search', label: 'Recherche' },
-    { id: 'recent', label: 'Récents' },
-    { id: 'graph',  label: 'Graphe' },
-    { id: 'stats',  label: 'Stats' },
+  const TABS: { id: Tab; label: string; badge?: number }[] = [
+    { id: 'search',   label: 'Recherche' },
+    { id: 'recent',   label: 'Récents' },
+    { id: 'remember', label: 'Remember', badge: dueCount > 0 ? dueCount : undefined },
+    { id: 'graph',    label: 'Graphe' },
+    { id: 'stats',    label: 'Stats' },
   ];
 
   const hasQuery = query.trim().length > 0;
@@ -54,7 +66,7 @@ export default function SidePanel() {
           </button>
         </div>
         <nav style={s.tabs}>
-          {TABS.map(({ id, label }) => (
+          {TABS.map(({ id, label, badge }) => (
             <button
               key={id}
               onClick={() => setTab(id)}
@@ -65,6 +77,7 @@ export default function SidePanel() {
               }}
             >
               {label}
+              {badge !== undefined && <span style={s.tabBadge}>{badge}</span>}
             </button>
           ))}
         </nav>
@@ -119,6 +132,19 @@ export default function SidePanel() {
         </div>
       )}
 
+      {tab === 'remember' && (
+        <div style={s.tabPanel}>
+          <RememberView
+            cards={cards}
+            loading={cardsLoading}
+            onCreate={createCard}
+            onUpdate={updateCard}
+            onReview={reviewCard}
+            onDelete={deleteCard}
+          />
+        </div>
+      )}
+
       {tab === 'graph' && (
         <div style={s.tabPanel}>
           <GraphView data={graphData} loading={graphLoading} onBuild={handleBuildGraph} />
@@ -146,9 +172,15 @@ const s: Record<string, React.CSSProperties> = {
   },
   tabs: { display: 'flex', gap: 2 },
   tabBtn: {
-    background: 'none', border: 'none', padding: '6px 8px',
+    background: 'none', border: 'none', padding: '6px 7px',
     fontSize: 11, cursor: 'pointer', fontFamily: 'var(--font-ui)',
     transition: 'color 0.1s, border-color 0.1s',
+    display: 'inline-flex', alignItems: 'center', gap: 4,
+  },
+  tabBadge: {
+    fontSize: 9, fontFamily: 'var(--font-mono)',
+    background: 'var(--accent)', color: '#fff',
+    borderRadius: 8, padding: '0 5px', lineHeight: '14px',
   },
   tabPanel: { flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' },
   searchBox: { padding: '10px 12px 6px', borderBottom: '1px solid var(--border)' },

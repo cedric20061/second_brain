@@ -48,10 +48,31 @@ export function RecentList({ pages, loading, hasMore, onLoadMore }: RecentListPr
 
 function RecentRow({ page }: { page: RecentPage }) {
   const [showSummary, setShowSummary] = useState(false);
+  const [cardCreated, setCardCreated] = useState(false);
   const domain = new URL(page.url).hostname.replace('www.', '');
   const date = page.capturedAt ? new Date(page.capturedAt) : new Date();
   const time = date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   const previewText = page.summary || page.excerpt;
+
+  const handleCreateCard = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!previewText || cardCreated) return;
+    const res = await sendMessage({
+      type: 'CREATE_CARD',
+      payload: {
+        content: previewText,
+        source: 'summary',
+        pageId: page.id,
+        pageTitle: page.title,
+        pageUrl: page.url,
+      },
+    });
+    if (res.type === 'CARD_DATA') {
+      setCardCreated(true);
+      window.dispatchEvent(new CustomEvent('sb-card-created'));
+    }
+  };
 
   const handleDelete = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -132,7 +153,18 @@ function RecentRow({ page }: { page: RecentPage }) {
         </div>
         {showSummary && previewText && (
           <div style={s.summaryBox}>
-            <span style={s.summaryLabel}>{page.summary ? 'Résumé' : 'Extrait'}</span>
+            <div style={s.summaryHeader}>
+              <span style={s.summaryLabel}>{page.summary ? 'Résumé' : 'Extrait'}</span>
+              <button
+                type="button"
+                style={s.cardBtn}
+                onClick={handleCreateCard}
+                disabled={cardCreated}
+                title="Transformer en carte Remember"
+              >
+                {cardCreated ? '✓ Carte créée' : '+ Carte'}
+              </button>
+            </div>
             <p style={s.summaryText}>{previewText}</p>
           </div>
         )}
@@ -214,13 +246,28 @@ const s: Record<string, React.CSSProperties> = {
     border: '1px solid var(--border)',
     borderRadius: 'var(--radius-sm)',
   },
+  summaryHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 2,
+  },
   summaryLabel: {
     display: 'block',
     fontSize: 9,
     color: 'var(--accent)',
     textTransform: 'uppercase',
     letterSpacing: '0.04em',
-    marginBottom: 2,
+  },
+  cardBtn: {
+    background: 'none',
+    border: '1px solid var(--border)',
+    borderRadius: 3,
+    color: 'var(--text-secondary)',
+    fontSize: 9,
+    padding: '1px 5px',
+    cursor: 'pointer',
+    fontFamily: 'var(--font-ui)',
   },
   summaryText: {
     fontSize: 11,

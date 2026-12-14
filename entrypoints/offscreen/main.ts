@@ -22,6 +22,14 @@ import { findSimilarPages } from '../../storage/embeddingsRepository';
 import { runClustering } from '../../core/graph/clustering';
 import { buildKnowledgeGraph } from '../../core/graph/buildGraph';
 import { getStats } from '../../storage/statsRepository';
+import {
+  createCard,
+  getCards,
+  countDueCards,
+  updateCard,
+  reviewCard,
+  deleteCard,
+} from '../../storage/cardsRepository';
 import { computeContentHash, normalizeUrl } from '../../core/extraction/urlNormalizer';
 import type { SearchResult } from '../../core/types';
 
@@ -107,6 +115,48 @@ async function handleOffscreenMessage(message: OffscreenMessage): Promise<Extens
       const deletedCount = await purgeOldPages(days);
       if (deletedCount > 0) graphCache = null;
       return { type: 'PURGE_OK', deletedCount };
+    }
+
+    case 'CREATE_CARD': {
+      const payload = { ...message.payload };
+      if (!payload.content.trim()) {
+        return { type: 'ERROR', message: 'Le contenu de la carte est vide.' };
+      }
+      // Associe automatiquement la page en base si l'URL correspond
+      if (!payload.pageId && payload.pageUrl) {
+        const existing = await getPageByUrl(normalizeUrl(payload.pageUrl));
+        if (existing) payload.pageId = existing.id;
+      }
+      const card = await createCard(payload);
+      return { type: 'CARD_DATA', card };
+    }
+
+    case 'GET_CARDS': {
+      const [cards, dueCount] = await Promise.all([
+        getCards(message.payload?.filter ?? 'all'),
+        countDueCards(),
+      ]);
+      return { type: 'CARDS_DATA', cards, dueCount };
+    }
+
+    case 'UPDATE_CARD': {
+      const card = await updateCard(message.payload.id, {
+        content: message.payload.content,
+        note: message.payload.note,
+      });
+      if (!card) return { type: 'ERROR', message: 'Carte introuvable.' };
+      return { type: 'CARD_DATA', card };
+    }
+
+    case 'REVIEW_CARD': {
+      const card = await reviewCard(message.payload.id, message.payload.rating);
+      if (!card) return { type: 'ERROR', message: 'Carte introuvable.' };
+      return { type: 'CARD_DATA', card };
+    }
+
+    case 'DELETE_CARD': {
+      await deleteCard(message.payload.id);
+      return { type: 'CARD_DELETED' };
     }
 
     default:
