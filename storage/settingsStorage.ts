@@ -4,24 +4,55 @@ import {
   normalizeDomainPattern,
   type CaptureSettings,
 } from '../core/settings';
+import {
+  DEFAULT_REMINDER_SETTINGS,
+  normalizeReminderWindows,
+  type ReminderSettings,
+} from '../core/remember/scheduler';
 
 const STORAGE_KEY = 'sb_capture_settings';
+
+function mergeReminderSettings(raw?: Partial<ReminderSettings>): ReminderSettings {
+  const merged: ReminderSettings = {
+    ...DEFAULT_REMINDER_SETTINGS,
+    ...(raw ?? {}),
+    windows: Array.isArray(raw?.windows)
+      ? normalizeReminderWindows(raw.windows)
+      : DEFAULT_REMINDER_SETTINGS.windows.map((w) => ({ ...w })),
+  };
+  return {
+    ...merged,
+    maxPerDay: Math.min(20, Math.max(0, Math.round(merged.maxPerDay))),
+    minGapMinutes: Math.min(480, Math.max(5, Math.round(merged.minGapMinutes))),
+  };
+}
+
+function hydrateSettings(stored?: Partial<CaptureSettings>): CaptureSettings {
+  if (!stored) {
+    return {
+      ...DEFAULT_SETTINGS,
+      blacklist: [...DEFAULT_SETTINGS.blacklist],
+      reminders: mergeReminderSettings(),
+    };
+  }
+
+  return {
+    ...DEFAULT_SETTINGS,
+    ...stored,
+    blacklist: Array.isArray(stored.blacklist)
+      ? stored.blacklist
+      : [...DEFAULT_SETTINGS.blacklist],
+    reminders: mergeReminderSettings(stored.reminders),
+  };
+}
 
 export async function getSettings(): Promise<CaptureSettings> {
   try {
     const result = await browser.storage.sync.get(STORAGE_KEY);
     const stored = result[STORAGE_KEY] as Partial<CaptureSettings> | undefined;
-    if (!stored) return { ...DEFAULT_SETTINGS, blacklist: [...DEFAULT_SETTINGS.blacklist] };
-
-    return {
-      ...DEFAULT_SETTINGS,
-      ...stored,
-      blacklist: Array.isArray(stored.blacklist)
-        ? stored.blacklist
-        : [...DEFAULT_SETTINGS.blacklist],
-    };
+    return hydrateSettings(stored);
   } catch {
-    return { ...DEFAULT_SETTINGS, blacklist: [...DEFAULT_SETTINGS.blacklist] };
+    return hydrateSettings();
   }
 }
 
@@ -39,6 +70,9 @@ export async function saveSettings(
     blacklist: partial.blacklist
       ? [...new Set(partial.blacklist.map(normalizeDomainPattern).filter(Boolean))]
       : current.blacklist,
+    reminders: partial.reminders
+      ? mergeReminderSettings({ ...current.reminders, ...partial.reminders })
+      : current.reminders,
   };
 
   await browser.storage.sync.set({ [STORAGE_KEY]: next });
@@ -67,13 +101,7 @@ export function onSettingsChanged(
   ) => {
     if (areaName !== 'sync' || !changes[STORAGE_KEY]) return;
     const raw = changes[STORAGE_KEY].newValue as Partial<CaptureSettings> | undefined;
-    callback({
-      ...DEFAULT_SETTINGS,
-      ...raw,
-      blacklist: Array.isArray(raw?.blacklist)
-        ? raw.blacklist
-        : [...DEFAULT_SETTINGS.blacklist],
-    });
+    callback(hydrateSettings(raw));
   };
   browser.storage.onChanged.addListener(listener);
   return () => browser.storage.onChanged.removeListener(listener);

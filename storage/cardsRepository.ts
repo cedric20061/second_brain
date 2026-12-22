@@ -110,6 +110,50 @@ export async function countDueCards(): Promise<number> {
   return result.rows[0]?.count ?? 0;
 }
 
+/**
+ * Retourne la prochaine carte due (en évitant `excludeId` si d'autres cartes sont dues).
+ * Si `fallbackAny` est vrai et aucune carte n'est due, retourne la plus récente (utile pour le test).
+ */
+export async function getNextDueCard(
+  excludeId?: number | null,
+  fallbackAny = false,
+): Promise<RememberCard | null> {
+  const db = await getDb();
+
+  if (excludeId != null) {
+    const otherRes = await db.query<CardRow>(
+      `SELECT ${SELECT_COLUMNS}
+       FROM cards
+       WHERE due_at <= now() AND id <> $1
+       ORDER BY due_at ASC
+       LIMIT 1`,
+      [excludeId],
+    );
+    if (otherRes.rows[0]) return mapRow(otherRes.rows[0]);
+  }
+
+  const dueRes = await db.query<CardRow>(
+    `SELECT ${SELECT_COLUMNS}
+     FROM cards
+     WHERE due_at <= now()
+     ORDER BY due_at ASC
+     LIMIT 1`,
+  );
+  if (dueRes.rows[0]) return mapRow(dueRes.rows[0]);
+
+  if (fallbackAny) {
+    const anyRes = await db.query<CardRow>(
+      `SELECT ${SELECT_COLUMNS}
+       FROM cards
+       ORDER BY due_at ASC
+       LIMIT 1`,
+    );
+    if (anyRes.rows[0]) return mapRow(anyRes.rows[0]);
+  }
+
+  return null;
+}
+
 export async function updateCard(
   id: number,
   patch: { content: string; note?: string | null },

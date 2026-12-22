@@ -7,7 +7,8 @@ import type { ReviewRating } from '../core/remember/sm2';
 import type { SerializedGraph } from '../core/graph/buildGraph';
 
 export type ExtensionMessage =
-  | { type: 'CAPTURE_PAGE';       payload: ExtractedPage }
+  | { type: 'CAPTURE_PAGE';       payload: ExtractedPage; force?: boolean }
+  | { type: 'FIND_SUGGESTIONS';   payload: { url: string; title: string; text: string } }
   | { type: 'MANUAL_CAPTURE_TAB'; payload?: { tabId?: number } }
   | { type: 'CHECK_PAGE_STATUS';  payload: { url: string } }
   | { type: 'SEARCH';             payload: { query: string; limit?: number } }
@@ -19,10 +20,13 @@ export type ExtensionMessage =
   | { type: 'TOGGLE_PIN';         payload: { id: number } }
   | { type: 'PURGE_OLD_PAGES';    payload?: { retentionDays?: number } }
   | { type: 'CREATE_CARD';        payload: CreateCardInput }
-  | { type: 'GET_CARDS';          payload?: { filter?: 'all' | 'due' } }
-  | { type: 'UPDATE_CARD';        payload: { id: number; content: string; note?: string | null } }
-  | { type: 'REVIEW_CARD';        payload: { id: number; rating: ReviewRating } }
-  | { type: 'DELETE_CARD';        payload: { id: number } };
+  | { type: 'GET_CARDS';            payload?: { filter?: 'all' | 'due' } }
+  | { type: 'GET_DUE_CARD';         payload?: { excludeId?: number | null; fallbackAny?: boolean } }
+  | { type: 'UPDATE_CARD';          payload: { id: number; content: string; note?: string | null } }
+  | { type: 'REVIEW_CARD';          payload: { id: number; rating: ReviewRating } }
+  | { type: 'DELETE_CARD';          payload: { id: number } }
+  | { type: 'GET_REMINDER_STATUS' }
+  | { type: 'TRIGGER_TEST_REMINDER' };
 
 export type OffscreenMessage = ExtensionMessage & { target: 'offscreen' };
 
@@ -37,8 +41,9 @@ export type ForceCaptureResponse =
   | { ok: false; reason: string };
 
 export type ExtensionResponse =
-  | { type: 'SEARCH_RESULTS'; results: SearchResult[] }
-  | { type: 'GRAPH_DATA';     graph: SerializedGraph | null }
+  | { type: 'SEARCH_RESULTS';   results: SearchResult[] }
+  | { type: 'SUGGESTIONS_DATA'; results: SearchResult[] }
+  | { type: 'GRAPH_DATA';       graph: SerializedGraph | null }
   | { type: 'STATS_DATA';     stats: DashboardStats }
   | { type: 'RECENT_DATA';    pages: RecentPage[] }
   | { type: 'CAPTURE_OK';     title: string; summary?: string | null; suggestions?: SearchResult[]; skippedEmbedding?: boolean }
@@ -47,10 +52,13 @@ export type ExtensionResponse =
   | { type: 'PURGE_OK';       deletedCount: number }
   | { type: 'TOUCH_OK' }
   | { type: 'DELETE_OK' }
-  | { type: 'CARD_DATA';      card: RememberCard }
-  | { type: 'CARDS_DATA';     cards: RememberCard[]; dueCount: number }
+  | { type: 'CARD_DATA';        card: RememberCard }
+  | { type: 'CARDS_DATA';       cards: RememberCard[]; dueCount: number }
+  | { type: 'DUE_CARD_DATA';    card: RememberCard | null; dueCount: number }
   | { type: 'CARD_DELETED' }
-  | { type: 'ERROR';          message: string };
+  | { type: 'REMINDER_STATUS';  sentToday: number; maxPerDay: number; nextScheduledAt: number | null }
+  | { type: 'REMINDER_TEST_OK'; message: string }
+  | { type: 'ERROR';            message: string };
 
 export function sendMessage(message: ExtensionMessage): Promise<ExtensionResponse> {
   return browser.runtime.sendMessage(message);

@@ -16,15 +16,18 @@ import {
   purgeOldPages,
 } from '../../storage/pagesRepository';
 import { indexPage } from '../../core/indexing/indexPage';
+import { buildEmbeddingText, generateEmbedding } from '../../core/indexing/embeddings';
+import { extractKeywords, type Keyword } from '../../core/indexing/keywords';
 import { findClosestSentence } from '../../core/indexing/summarize';
 import { hybridSearch } from '../../core/search/hybridSearch';
-import { findSimilarPages } from '../../storage/embeddingsRepository';
+import { findSimilarPages, hasAnyEmbeddings } from '../../storage/embeddingsRepository';
 import { runClustering } from '../../core/graph/clustering';
 import { buildKnowledgeGraph } from '../../core/graph/buildGraph';
 import { getStats } from '../../storage/statsRepository';
 import {
   createCard,
   getCards,
+  getNextDueCard,
   countDueCards,
   updateCard,
   reviewCard,
@@ -54,7 +57,10 @@ browser.runtime.onMessage.addListener(
 async function handleOffscreenMessage(message: OffscreenMessage): Promise<ExtensionResponse> {
   switch (message.type) {
     case 'CAPTURE_PAGE':
-      return handleCapture(message.payload);
+      return handleCapture(message.payload, Boolean(message.force));
+
+    case 'FIND_SUGGESTIONS':
+      return handleFindSuggestions(message.payload);
 
     case 'CHECK_PAGE_STATUS': {
       const normalized = normalizeUrl(message.payload.url);
@@ -139,6 +145,14 @@ async function handleOffscreenMessage(message: OffscreenMessage): Promise<Extens
       return { type: 'CARDS_DATA', cards, dueCount };
     }
 
+    case 'GET_DUE_CARD': {
+      const [card, dueCount] = await Promise.all([
+        getNextDueCard(message.payload?.excludeId ?? null, Boolean(message.payload?.fallbackAny)),
+        countDueCards(),
+      ]);
+      return { type: 'DUE_CARD_DATA', card, dueCount };
+    }
+
     case 'UPDATE_CARD': {
       const card = await updateCard(message.payload.id, {
         content: message.payload.content,
@@ -164,8 +178,30 @@ async function handleOffscreenMessage(message: OffscreenMessage): Promise<Extens
   }
 }
 
+const SUGGESTION_PURE_VECTOR_THRESHOLD = 0.55;
+const SUGGESTION_TITLE_BOOST_THRESHOLD = 0.48;
+const SUGGESTION_KEYWORD_BOOST_THRESHOLD = 0.45;
+
+async function handleFindSuggestions(
+  preview: Extract<ExtensionMessage, { type: 'FIND_SUGGESTIONS' }>['payload'],
+): Promise<ExtensionResponse> {
+  // Évite de charger le modèle ML tant que la mémoire est vide
+  if (!(await hasAnyEmbeddings())) {
+    return { type: 'SUGGESTIONS_DATA', results: [] };
+  }
+
+  const normalizedUrl = normalizeUrl(preview.url);
+  const embeddingText = buildEmbeddingText(preview.title, preview.text);
+  const embedding = await generateEmbedding(embeddingText);
+  const keywords = extractKeywords(`${preview.title} ${preview.text}`);
+  const results = await buildSuggestionsForEmbedding(normalizedUrl, embedding, keywords);
+
+  return { type: 'SUGGESTIONS_DATA', results };
+}
+
 async function handleCapture(
   page: Extract<ExtensionMessage, { type: 'CAPTURE_PAGE' }>['payload'],
+  force = false,
 ): Promise<ExtensionResponse> {
   const normalizedPage = {
     ...page,
@@ -175,8 +211,9 @@ async function handleCapture(
   const contentHash = await computeContentHash(normalizedPage.textContent);
 
   // Déduplication par URL + hash : évite de recalculer l'embedding si le contenu est inchangé
+  // (contournée en capture manuelle forcée pour permettre de régénérer résumé et embedding)
   const existingByUrl = await getPageByUrl(normalizedPage.url);
-  if (existingByUrl && existingByUrl.contentHash === contentHash) {
+  if (!force && existingByUrl && existingByUrl.contentHash === contentHash) {
     await touchPage(existingByUrl.id);
     return {
       type: 'CAPTURE_OK',
@@ -187,7 +224,7 @@ async function handleCapture(
   }
 
   // Déduplication miroir : même contenu exact déjà indexé sous une autre URL
-  if (!existingByUrl) {
+  if (!force && !existingByUrl) {
     const existingByHash = await getPageByContentHash(contentHash);
     if (existingByHash) {
       await touchPage(existingByHash.id);
@@ -206,42 +243,69 @@ async function handleCapture(
 
   let suggestions: SearchResult[] | undefined;
   if (embedding) {
-    const similar = await findSimilarPages(embedding, 4);
-    const filtered = similar
-      .filter((s) => s.url !== normalizedPage.url && s.similarity > 0.65)
-      .slice(0, 3);
-
-    const currentTermSet = new Set(keywords.map((k) => k.term));
-
-    suggestions = await Promise.all(
-      filtered.map(async (s) => {
-        const candidateKeywords = Array.isArray(s.keywords) ? s.keywords : [];
-        const commonKeywords = candidateKeywords
-          .map((k) => k.term)
-          .filter((term) => currentTermSet.has(term))
-          .slice(0, 4);
-
-        const candidateText = s.summary || s.excerpt || '';
-        const closestSentence = candidateText
-          ? await findClosestSentence(embedding, candidateText).catch(() => null)
-          : null;
-
-        return {
-          id: s.id,
-          url: s.url,
-          title: s.title,
-          excerpt: s.excerpt ?? '',
-          summary: s.summary ?? null,
-          siteName: s.site_name ?? null,
-          capturedAt: s.captured_at,
-          score: s.similarity,
-          vectorScore: s.similarity,
-          commonKeywords,
-          closestSentence,
-        };
-      }),
-    );
+    suggestions = await buildSuggestionsForEmbedding(normalizedPage.url, embedding, keywords);
   }
 
   return { type: 'CAPTURE_OK', title: stored.title, summary: summary || null, suggestions };
+}
+
+async function buildSuggestionsForEmbedding(
+  currentNormalizedUrl: string,
+  embedding: number[],
+  currentKeywords: Keyword[],
+): Promise<SearchResult[]> {
+  const similar = await findSimilarPages(embedding, 10);
+  const currentTermSet = new Set(currentKeywords.map((k) => k.term));
+
+  const matched = similar
+    .filter((s) => normalizeUrl(s.url) !== currentNormalizedUrl)
+    .map((s) => {
+      const candidateKeywords = Array.isArray(s.keywords) ? s.keywords : [];
+      const candidateTitleTerms = new Set(extractKeywords(s.title, 8).map((k) => k.term));
+      const commonKeywords = candidateKeywords
+        .map((k) => k.term)
+        .filter((term) => currentTermSet.has(term));
+
+      // Ajoute aussi les mots-clés du titre partagés s'ils ne figurent pas déjà dans commonKeywords
+      for (const term of candidateTitleTerms) {
+        if (currentTermSet.has(term) && !commonKeywords.includes(term)) {
+          commonKeywords.unshift(term);
+        }
+      }
+
+      const titleOverlapCount = [...candidateTitleTerms].filter((t) => currentTermSet.has(t)).length;
+      const sim = Number(s.similarity);
+      const passes =
+        sim >= SUGGESTION_PURE_VECTOR_THRESHOLD ||
+        (sim >= SUGGESTION_TITLE_BOOST_THRESHOLD && titleOverlapCount >= 1) ||
+        (sim >= SUGGESTION_KEYWORD_BOOST_THRESHOLD && commonKeywords.length >= 2);
+
+      return { s, sim, commonKeywords: commonKeywords.slice(0, 4), passes };
+    })
+    .filter((entry) => entry.passes)
+    .sort((a, b) => b.sim - a.sim)
+    .slice(0, 3);
+
+  return Promise.all(
+    matched.map(async ({ s, sim, commonKeywords }) => {
+      const candidateText = s.summary || s.excerpt || '';
+      const closestSentence = candidateText
+        ? await findClosestSentence(embedding, candidateText).catch(() => null)
+        : null;
+
+      return {
+        id: s.id,
+        url: s.url,
+        title: s.title,
+        excerpt: s.excerpt ?? '',
+        summary: s.summary ?? null,
+        siteName: s.site_name ?? null,
+        capturedAt: s.captured_at,
+        score: sim,
+        vectorScore: sim,
+        commonKeywords,
+        closestSentence,
+      };
+    }),
+  );
 }

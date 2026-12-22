@@ -1,5 +1,5 @@
 // entrypoints/content.ts
-import { extractContent } from '../core/extraction/extractContent';
+import { extractContent, extractPagePreview } from '../core/extraction/extractContent';
 import { shouldSkipUrl } from '../core/extraction/urlFilter';
 import { DEFAULT_SETTINGS, type CaptureSettings } from '../core/settings';
 import { getSettings, onSettingsChanged } from '../storage/settingsStorage';
@@ -16,12 +16,42 @@ export default defineContentScript({
     let visibleSeconds = 0;
     let maxScrollPercent = 0;
     let captured = false;
+    let suggestionsChecked = false;
+    let suggestionsShown = false;
 
     const resetForNewUrl = () => {
       currentUrl = location.href;
       visibleSeconds = 0;
       maxScrollPercent = computeScrollPercent();
       captured = false;
+      suggestionsChecked = false;
+      suggestionsShown = false;
+      document.getElementById('sb-widget-host')?.remove();
+    };
+
+    // Recherche rapide de suggestions en lecture seule (découplée des seuils stricts de capture)
+    const tryCheckSuggestions = () => {
+      if (suggestionsChecked) return;
+      if (visibleSeconds < 2) return;
+      if (shouldSkipUrl(location.href, settings).skip) {
+        suggestionsChecked = true;
+        return;
+      }
+
+      const preview = extractPagePreview(document, location.href);
+      suggestionsChecked = true;
+      if (!preview) return;
+
+      const requestedUrl = location.href;
+      sendMessage({ type: 'FIND_SUGGESTIONS', payload: preview })
+        .then((res) => {
+          if (location.href !== requestedUrl || suggestionsShown) return;
+          if (res?.type === 'SUGGESTIONS_DATA' && res.results.length > 0) {
+            suggestionsShown = true;
+            injectSuggestionWidget(res.results);
+          }
+        })
+        .catch(() => {});
     };
 
     const tryAutoCapture = () => {
@@ -44,13 +74,14 @@ export default defineContentScript({
       // Marque la page comme traitée même si elle n'est pas jugée lisible (évite de re-parser chaque seconde)
       captured = true;
       if (!page) return;
-      sendMessage({ type: 'CAPTURE_PAGE', payload: page });
+      sendMessage({ type: 'CAPTURE_PAGE', payload: page }).catch(() => {});
     };
 
     // Charge les réglages puis démarre le suivi d'engagement
     getSettings().then((loaded) => {
       settings = loaded;
       maxScrollPercent = computeScrollPercent();
+      tryCheckSuggestions();
       tryAutoCapture();
     });
 
@@ -64,8 +95,10 @@ export default defineContentScript({
       if (location.href !== currentUrl) {
         resetForNewUrl();
       }
-      if (captured || document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible') return;
+      if (captured && suggestionsChecked) return;
       visibleSeconds += 1;
+      tryCheckSuggestions();
       tryAutoCapture();
     }, 1000);
 
@@ -89,7 +122,10 @@ export default defineContentScript({
     browser.runtime.onMessage.addListener(
       (message: TabMessage, _sender, sendResponse: (res: ForceCaptureResponse) => void) => {
         if (message.type === 'SHOW_SUGGESTIONS' && message.results.length > 0) {
-          injectSuggestionWidget(message.results);
+          if (!suggestionsShown) {
+            suggestionsShown = true;
+            injectSuggestionWidget(message.results);
+          }
           return false;
         }
 
@@ -132,7 +168,10 @@ function injectToast(message: string, variant: 'success' | 'info' | 'error') {
 
   const host = document.createElement('div');
   host.id = 'sb-toast-host';
-  host.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:2147483647;';
+  const widgetPresent = Boolean(document.getElementById('sb-widget-host'));
+  host.style.cssText = widgetPresent
+    ? 'position:fixed;top:20px;right:20px;z-index:2147483647;'
+    : 'position:fixed;bottom:20px;right:20px;z-index:2147483647;';
   document.body.appendChild(host);
 
   const shadow = host.attachShadow({ mode: 'closed' });
@@ -322,6 +361,9 @@ function injectSuggestionWidget(results: SearchResult[]) {
     item.href = r.url;
     item.target = '_blank';
     item.rel = 'noreferrer';
+    item.addEventListener('click', () => {
+      sendMessage({ type: 'TOUCH_PAGE', payload: { id: r.id } }).catch(() => {});
+    });
     item.innerHTML = `
       <div class="item-top">
         <span class="item-title">${escapeHtml(r.title)}</span>

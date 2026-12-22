@@ -14,6 +14,14 @@ export async function saveEmbedding(pageId: number, embedding: number[]): Promis
   );
 }
 
+export async function hasAnyEmbeddings(): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.query<{ exists: number }>(
+    `SELECT 1 AS exists FROM page_embeddings LIMIT 1`
+  );
+  return result.rows.length > 0;
+}
+
 export async function findSimilarPages(embedding: number[], limit = 20) {
   const db = await getDb();
   const vectorLiteral = `[${embedding.join(',')}]`;
@@ -40,6 +48,10 @@ export async function findSimilarPages(embedding: number[], limit = 20) {
     [vectorLiteral, limit]
   );
 
-  // Normalize captured_at to number
-  return result.rows.map(r => ({ ...r, captured_at: Number(r.captured_at) }));
+  // Normalize numeric fields returned by PGlite
+  return result.rows.map((r) => ({
+    ...r,
+    captured_at: Number(r.captured_at),
+    similarity: Number(r.similarity),
+  }));
 }

@@ -1,4 +1,9 @@
 // core/settings.ts
+import {
+  DEFAULT_REMINDER_SETTINGS,
+  type ReminderSettings,
+} from './remember/scheduler';
+
 export type CaptureMode = 'hybrid' | 'auto' | 'manual';
 
 export interface CaptureSettings {
@@ -9,6 +14,7 @@ export interface CaptureSettings {
   minReadTimeSeconds: number;
   minScrollPercent: number;
   retentionDays: number; // 0 = désactivé
+  reminders: ReminderSettings;
 }
 
 export const DEFAULT_SETTINGS: CaptureSettings = {
@@ -19,6 +25,7 @@ export const DEFAULT_SETTINGS: CaptureSettings = {
   minReadTimeSeconds: 30,
   minScrollPercent: 30,
   retentionDays: 90,
+  reminders: DEFAULT_REMINDER_SETTINGS,
 };
 
 /**

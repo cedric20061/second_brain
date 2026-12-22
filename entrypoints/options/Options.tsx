@@ -8,6 +8,10 @@ import {
   type CaptureSettings,
 } from '../../core/settings';
 import {
+  DEFAULT_REMINDER_SETTINGS,
+  type ReminderSettings,
+} from '../../core/remember/scheduler';
+import {
   getSettings,
   saveSettings,
   addDomainToBlacklist,
@@ -44,6 +48,28 @@ export default function Options() {
   const [savedNotice, setSavedNotice] = useState(false);
   const [purgeStatus, setPurgeStatus] = useState<string | null>(null);
   const [summarizerInfo, setSummarizerInfo] = useState<SummarizerEngineInfo | null>(null);
+  const [reminderStatus, setReminderStatus] = useState<{
+    sentToday: number;
+    maxPerDay: number;
+    nextScheduledAt: number | null;
+  } | null>(null);
+  const [testReminderMsg, setTestReminderMsg] = useState<string | null>(null);
+  const [newWinStart, setNewWinStart] = useState(19);
+  const [newWinEnd, setNewWinEnd] = useState(21);
+
+  const refreshReminderStatus = () => {
+    sendMessage({ type: 'GET_REMINDER_STATUS' })
+      .then((res) => {
+        if (res.type === 'REMINDER_STATUS') {
+          setReminderStatus({
+            sentToday: res.sentToday,
+            maxPerDay: res.maxPerDay,
+            nextScheduledAt: res.nextScheduledAt,
+          });
+        }
+      })
+      .catch(() => {});
+  };
 
   useEffect(() => {
     getSettings().then((s) => {
@@ -51,6 +77,7 @@ export default function Options() {
       setLoaded(true);
     });
     getSummarizerEngineInfo().then(setSummarizerInfo);
+    refreshReminderStatus();
   }, []);
 
   const flashSaved = () => {
@@ -62,6 +89,39 @@ export default function Options() {
     const next = await saveSettings(partial);
     setSettings(next);
     flashSaved();
+  };
+
+  const updateReminders = async (partial: Partial<ReminderSettings>) => {
+    const next = await saveSettings({
+      reminders: { ...settings.reminders, ...partial },
+    });
+    setSettings(next);
+    flashSaved();
+    window.setTimeout(refreshReminderStatus, 150);
+  };
+
+  const handleAddWindow = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newWinEnd <= newWinStart) return;
+    await updateReminders({
+      windows: [...settings.reminders.windows, { startHour: newWinStart, endHour: newWinEnd }],
+    });
+  };
+
+  const handleRemoveWindow = async (index: number) => {
+    await updateReminders({
+      windows: settings.reminders.windows.filter((_, i) => i !== index),
+    });
+  };
+
+  const handleTestReminder = async () => {
+    setTestReminderMsg('Envoi en cours…');
+    const res = await sendMessage({ type: 'TRIGGER_TEST_REMINDER' });
+    if (res.type === 'REMINDER_TEST_OK') {
+      setTestReminderMsg(res.message);
+    } else if (res.type === 'ERROR') {
+      setTestReminderMsg(res.message);
+    }
   };
 
   const handleAddDomain = async (e: React.FormEvent) => {
@@ -84,9 +144,14 @@ export default function Options() {
     const next = await saveSettings({
       ...DEFAULT_SETTINGS,
       blacklist: [...DEFAULT_SETTINGS.blacklist],
+      reminders: {
+        ...DEFAULT_REMINDER_SETTINGS,
+        windows: DEFAULT_REMINDER_SETTINGS.windows.map((w) => ({ ...w })),
+      },
     });
     setSettings(next);
     flashSaved();
+    window.setTimeout(refreshReminderStatus, 150);
   };
 
   const handlePurgeNow = async () => {
@@ -302,7 +367,186 @@ export default function Options() {
           </div>
         </section>
 
-        {/* 6. Moteur de résumé */}
+        {/* 6. Rappels Remember (V3) */}
+        <section style={s.card}>
+          <label style={s.toggleRow}>
+            <div>
+              <h2 style={{ ...s.sectionTitle, marginBottom: 4 }}>Rappels Remember</h2>
+              <p style={s.sectionDesc}>
+                Fait remonter tes cartes dues à des moments pseudo-aléatoires dans tes plages horaires, via
+                notifications système (avec boutons <em>Je savais</em> / <em>J’avais oublié</em>) et/ou sur la page
+                Nouvel onglet.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.reminders.enabled}
+              onChange={(e) => updateReminders({ enabled: e.target.checked })}
+              style={s.checkbox}
+            />
+          </label>
+
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+              opacity: settings.reminders.enabled ? 1 : 0.45,
+            }}
+          >
+            <div style={s.channelList}>
+              <label style={s.channelRow}>
+                <input
+                  type="checkbox"
+                  disabled={!settings.reminders.enabled}
+                  checked={settings.reminders.notificationsEnabled}
+                  onChange={(e) => updateReminders({ notificationsEnabled: e.target.checked })}
+                  style={s.checkboxSmall}
+                />
+                <span>Notifications système Chrome (avec révision directe en un clic)</span>
+              </label>
+
+              <label style={s.channelRow}>
+                <input
+                  type="checkbox"
+                  disabled={!settings.reminders.enabled}
+                  checked={settings.reminders.newTabCardEnabled}
+                  onChange={(e) => updateReminders({ newTabCardEnabled: e.target.checked })}
+                  style={s.checkboxSmall}
+                />
+                <span>Afficher une carte à réviser sur la page Nouvel onglet</span>
+              </label>
+            </div>
+
+            <div style={s.grid}>
+              <label style={s.field}>
+                <span style={s.fieldLabel}>Notifications max par jour</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  disabled={!settings.reminders.enabled || !settings.reminders.notificationsEnabled}
+                  value={settings.reminders.maxPerDay}
+                  onChange={(e) => updateReminders({ maxPerDay: Number(e.target.value) })}
+                  style={s.input}
+                />
+              </label>
+
+              <label style={s.field}>
+                <span style={s.fieldLabel}>Écart minimum entre rappels (min)</span>
+                <input
+                  type="number"
+                  min={5}
+                  max={480}
+                  step={5}
+                  disabled={!settings.reminders.enabled || !settings.reminders.notificationsEnabled}
+                  value={settings.reminders.minGapMinutes}
+                  onChange={(e) => updateReminders({ minGapMinutes: Number(e.target.value) })}
+                  style={s.input}
+                />
+              </label>
+            </div>
+
+            {/* Plages horaires autorisées */}
+            <div>
+              <span style={s.fieldLabel}>Plages horaires autorisées</span>
+              {settings.reminders.windows.length === 0 ? (
+                <p style={{ ...s.muted, marginTop: 6 }}>
+                  Aucune plage horaire : les notifications automatiques sont en pause.
+                </p>
+              ) : (
+                <ul style={{ ...s.domainList, marginTop: 6, marginBottom: 8 }}>
+                  {settings.reminders.windows.map((w, idx) => (
+                    <li key={`${w.startHour}-${w.endHour}`} style={s.domainItem}>
+                      <span style={s.domainText}>
+                        {formatHour(w.startHour)} → {formatHour(w.endHour)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!settings.reminders.enabled}
+                        onClick={() => handleRemoveWindow(idx)}
+                        style={s.removeBtn}
+                        title="Supprimer cette plage"
+                      >
+                        ✕
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <form onSubmit={handleAddWindow} style={s.windowForm}>
+                <span style={s.muted}>De</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={23}
+                  disabled={!settings.reminders.enabled}
+                  value={newWinStart}
+                  onChange={(e) => setNewWinStart(Number(e.target.value))}
+                  style={{ ...s.input, width: 68 }}
+                />
+                <span style={s.muted}>h à</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={24}
+                  disabled={!settings.reminders.enabled}
+                  value={newWinEnd}
+                  onChange={(e) => setNewWinEnd(Number(e.target.value))}
+                  style={{ ...s.input, width: 68 }}
+                />
+                <span style={s.muted}>h</span>
+                <button
+                  type="submit"
+                  disabled={!settings.reminders.enabled || newWinEnd <= newWinStart}
+                  style={{
+                    ...s.secondaryBtn,
+                    opacity: !settings.reminders.enabled || newWinEnd <= newWinStart ? 0.5 : 1,
+                  }}
+                >
+                  + Ajouter plage
+                </button>
+              </form>
+            </div>
+
+            {/* Statut & test immédiat */}
+            <div style={s.reminderFooter}>
+              <div style={s.reminderMeta}>
+                {reminderStatus && (
+                  <>
+                    <span>
+                      Aujourd’hui :{' '}
+                      <code style={s.code}>
+                        {reminderStatus.sentToday} / {reminderStatus.maxPerDay}
+                      </code>
+                    </span>
+                    <span>
+                      Prochain rappel :{' '}
+                      <code style={s.code}>
+                        {reminderStatus.nextScheduledAt
+                          ? formatScheduledTime(reminderStatus.nextScheduledAt)
+                          : 'aucun'}
+                      </code>
+                    </span>
+                  </>
+                )}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={handleTestReminder}
+                  style={s.secondaryBtn}
+                >
+                  Tester une notification
+                </button>
+                {testReminderMsg && <span style={s.muted}>{testReminderMsg}</span>}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 7. Moteur de résumé */}
         <section style={s.card}>
           <div style={s.engineHeader}>
             <h2 style={{ ...s.sectionTitle, marginBottom: 0 }}>Moteur de résumé local</h2>
@@ -496,4 +740,50 @@ const s: Record<string, React.CSSProperties> = {
     borderColor: 'rgba(124, 106, 247, 0.4)',
   },
   footer: { display: 'flex', justifyContent: 'flex-end', marginTop: 4 },
+  channelList: { display: 'flex', flexDirection: 'column', gap: 8 },
+  channelRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    fontSize: 12,
+    color: 'var(--text-primary)',
+    cursor: 'pointer',
+  },
+  checkboxSmall: { width: 14, height: 14, accentColor: 'var(--accent)', flexShrink: 0 },
+  windowForm: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+    marginTop: 6,
+  },
+  reminderFooter: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 8,
+    paddingTop: 10,
+    borderTop: '1px solid var(--border)',
+  },
+  reminderMeta: {
+    display: 'flex',
+    gap: 16,
+    flexWrap: 'wrap',
+    fontSize: 12,
+    color: 'var(--text-secondary)',
+  },
 };
+
+function formatHour(h: number): string {
+  return `${String(h).padStart(2, '0')}h00`;
+}
+
+function formatScheduledTime(ts: number): string {
+  const d = new Date(ts);
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  const time = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  return sameDay ? `aujourd’hui à ${time}` : `demain à ${time}`;
+}
