@@ -1,0 +1,5 @@
+# supabase/config.toml
+project_id = "second-brain"
+
+[functions.send-reminders]
+verify_jwt = false
