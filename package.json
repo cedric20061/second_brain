@@ -12,6 +12,8 @@
     "zip": "node scripts/copy-ort-wasm.mjs && wxt zip",
     "zip:firefox": "node scripts/copy-ort-wasm.mjs && wxt zip -b firefox",
     "compile": "tsc --noEmit",
+    "mobile:dev": "pnpm --filter second-brain-mobile dev",
+    "mobile:build": "pnpm --filter second-brain-mobile build",
     "postinstall": "node scripts/copy-ort-wasm.mjs"
   },
   "dependencies": {
