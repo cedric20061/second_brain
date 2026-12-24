@@ -179,7 +179,7 @@ export async function signUpWithPassword(
     body: JSON.stringify({
       email: cleanEmail,
       password,
-      options: { emailRedirectTo: window.location.origin },
+      options: { emailRedirectTo: `${window.location.origin}/app` },
     }),
   });
   const data = (await res.json().catch(() => ({}))) as GoTrueResponse;

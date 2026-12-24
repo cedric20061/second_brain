@@ -32,7 +32,7 @@ const SOURCE_LABELS: Record<CardSource, string> = {
   manual: 'manuel',
 };
 
-export default function App() {
+export default function App({ onNavigateHome }: { onNavigateHome?: () => void } = {}) {
   const store = useRememberStore();
   const [tab, setTab] = useState<Tab>('review');
   const [focusedCardId, setFocusedCardId] = useState<string | null>(null);
@@ -108,6 +108,7 @@ export default function App() {
         onLogin={store.login}
         onRegister={store.register}
         banner={store.authBanner}
+        onNavigateHome={onNavigateHome}
       />
     );
   }
@@ -115,8 +116,17 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="top-header">
-        <span className="brand">
-          <span>◎</span>
+        <span
+          className="brand"
+          onClick={onNavigateHome}
+          style={onNavigateHome ? { cursor: 'pointer' } : undefined}
+          title={onNavigateHome ? 'Retour à la présentation Second Brain' : undefined}
+        >
+          <img
+            src="/icons/icon-192.png"
+            alt=""
+            style={{ width: 20, height: 20, borderRadius: 5 }}
+          />
           <span>Second Brain</span>
         </span>
         <button
@@ -251,10 +261,12 @@ function AuthScreen({
   onLogin,
   onRegister,
   banner,
+  onNavigateHome,
 }: {
   onLogin: (email: string, password: string) => Promise<void>;
   onRegister: (email: string, password: string) => Promise<string>;
   banner: string | null;
+  onNavigateHome?: () => void;
 }) {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
@@ -288,7 +300,11 @@ function AuthScreen({
     <div className="app-shell" style={{ justifyContent: 'center', padding: 20 }}>
       <div className="surface-card">
         <div style={{ textAlign: 'center', padding: '6px 0' }}>
-          <div style={{ fontSize: 28, color: 'var(--accent)', marginBottom: 4 }}>◎</div>
+          <img
+            src="/icons/icon-192.png"
+            alt="Second Brain"
+            style={{ width: 46, height: 46, borderRadius: 11, marginBottom: 8 }}
+          />
           <h1 style={{ fontSize: 19, fontWeight: 600 }}>Second Brain — Remember</h1>
           <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
             Révise tes connaissances, ajoute des cartes à la volée et reçois des rappels aléatoires.
@@ -368,6 +384,24 @@ function AuthScreen({
                 : 'Créer mon compte'}
           </button>
         </form>
+
+        {onNavigateHome && (
+          <button
+            type="button"
+            onClick={onNavigateHome}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: 'var(--text-secondary)',
+              fontSize: 12,
+              cursor: 'pointer',
+              paddingTop: 4,
+              textAlign: 'center',
+            }}
+          >
+            ← Présentation &amp; guide d’installation Chrome / Mobile
+          </button>
+        )}
       </div>
     </div>
   );

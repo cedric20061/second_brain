@@ -4,8 +4,8 @@
 // 2. Réception des Web Push envoyés par l'Edge Function Supabase `send-reminders`
 // 3. Navigation directe vers la carte ciblée au clic sur la notification (iOS & Android)
 
-const CACHE_NAME = 'sb-remember-pwa-v1';
-const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CACHE_NAME = 'sb-remember-pwa-v2';
+const SHELL_ASSETS = ['/', '/app', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -126,7 +126,7 @@ self.addEventListener('notificationclick', (event) => {
   const params = new URLSearchParams();
   if (syncId) params.set('card', syncId);
   if (quickRating) params.set('quick', quickRating);
-  const targetPath = params.toString() ? `/?${params.toString()}` : '/';
+  const targetPath = params.toString() ? `/app?${params.toString()}` : '/app';
   const targetUrl = new URL(targetPath, self.location.origin).href;
 
   event.waitUntil(

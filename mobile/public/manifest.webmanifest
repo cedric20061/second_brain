@@ -2,7 +2,7 @@
   "name": "Second Brain — Remember",
   "short_name": "Remember",
   "description": "Cartes de mémorisation active et rappels aléatoires Second Brain.",
-  "start_url": "/",
+  "start_url": "/app",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
@@ -23,7 +23,7 @@
     }
   ],
   "share_target": {
-    "action": "/",
+    "action": "/app",
     "method": "GET",
     "params": {
       "title": "shared_title",

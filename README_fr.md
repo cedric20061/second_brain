@@ -46,7 +46,7 @@ L’historique Chrome enregistre tout (pages de login, onglets ouverts 2 seconde
    - Dans Chrome, ouvre **⚙ Paramètres → Compte & Synchronisation Mobile** (ou passe directement par l’app mobile).
    - Saisis ton email et un mot de passe → **Créer un compte**, puis clique sur le lien de confirmation reçu par email *(chaque utilisateur possède son propre espace isolé)*.
 3. **Installer l’application mobile Remember**
-   - Sur ton téléphone, ouvre **https://second-brain-hazel-sigma.vercel.app** :
+   - Ouvre la page d’accueil **https://second-brain-hazel-sigma.vercel.app** sur ton PC pour scanner le QR Code, ou ouvre directement **https://second-brain-hazel-sigma.vercel.app/app** sur ton téléphone :
      - **iPhone (iOS 16.4+)** : dans Safari, appuie sur **Partager** → **« Sur l’écran d’accueil »** *(indispensable sur iOS pour autoriser les notifications Web Push)*, puis lance l’app depuis ton écran d’accueil.
      - **Android** : dans Chrome, ouvre le menu `⋮` → **« Installer l’application »** (ou *Ajouter à l’écran d’accueil*).
 4. **Activer les notifications aléatoires**

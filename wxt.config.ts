@@ -2,11 +2,11 @@ import { defineConfig } from 'wxt';
 
 // See https://wxt.dev/api/config.html
 export default defineConfig({
-  modules: ['@wxt-dev/module-react', '@wxt-dev/auto-icons'],
+  modules: ['@wxt-dev/module-react'],
   manifest: {
     name: 'Second Brain',
     description: 'Moteur de mémoire personnelle augmentée',
-    version: '3.0.0',
+    version: '3.2.0',
     permissions: [
       'storage',
       'sidePanel',

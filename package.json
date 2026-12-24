@@ -1,8 +1,8 @@
 {
-  "name": "wxt-react-starter",
-  "description": "manifest.json description",
+  "name": "second-brain",
+  "description": "Second Brain — Moteur de mémoire personnelle augmentée",
   "private": true,
-  "version": "0.0.0",
+  "version": "3.2.0",
   "type": "module",
   "scripts": {
     "dev": "node scripts/copy-ort-wasm.mjs && wxt",

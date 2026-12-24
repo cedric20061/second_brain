@@ -46,7 +46,7 @@ Your browser history records everything — login pages, tabs opened for 2 secon
    - In Chrome, open **⚙ Settings → Compte & Synchronisation Mobile** (or sign up directly from the mobile app).
    - Enter your email and password → **Créer un compte**, then click the confirmation link sent to your email *(each user gets a private, RLS-isolated account)*.
 3. **Install the Mobile PWA**
-   - On your phone, open **https://second-brain-hazel-sigma.vercel.app**:
+   - Open the landing page **https://second-brain-hazel-sigma.vercel.app** on your computer to scan the QR Code, or open **https://second-brain-hazel-sigma.vercel.app/app** directly on your phone:
      - **iPhone (iOS 16.4+)**: in Safari, tap **Share** → **"Add to Home Screen"** *(required by iOS to enable Web Push notifications)*, then launch the app from your Home Screen.
      - **Android**: in Chrome, open menu `⋮` → **"Install app"** (or *Add to Home screen*).
 4. **Enable Random Push Reminders**
