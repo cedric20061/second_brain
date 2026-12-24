@@ -1,6 +1,6 @@
 # ◎ Second Brain
 
-> **Your browser’s personal, selective, active memory — 100% local, zero cloud APIs, zero cost.**
+> **Your browser’s personal, selective, active memory — 100% local AI engine, with optional mobile sync and random Web Push reminders.**
 
 *Version française : [README_fr.md](./README_fr.md) · Technical documentation: [docs/DOCUMENTATION.md](./docs/DOCUMENTATION.md)*
 
@@ -10,14 +10,16 @@
 
 Your browser history records everything — login pages, tabs opened for 2 seconds, dashboards — and forgets the actual content. Bookmarks pile up and are never opened again.
 
-**Second Brain** turns Chrome into a **local knowledge engine** that:
+**Second Brain** turns Chrome into a **local knowledge engine** paired with a companion **Mobile PWA**:
 - **Filters out noise automatically**: only saves pages you actually read (30s visible, 30% scroll, ≥ 300 words), while skipping intranets, private IPs, webmails, SaaS editors, and search results.
 - **Finds by meaning, not just exact words**: hybrid search combining local semantic embeddings (`all-MiniLM-L6-v2`) and PostgreSQL Full-Text Search inside an embedded WASM database (`PGlite` + `pgvector`).
 - **Surfaces what you already read**: within ~2 seconds of opening a page, a subtle widget shows related pages from your memory and explains **why** they match (similarity score, shared keywords, closest passage, and local summary).
-- **Turns reading into lasting knowledge (*Remember*)**: highlight any sentence → right-click **"Retenir ceci"** (or convert a page summary) to create spaced-repetition cards (SM-2) surfaced via **Chrome notifications** (with one-click *"I knew it" / "I forgot"* buttons) and a **dedicated New Tab page**.
+- **Turns reading into lasting knowledge (*Remember*)**: highlight any sentence → right-click **"Retenir ceci"** (or create a card from a page summary or directly on your phone) to review with SM-2 spaced repetition via **Chrome notifications**, a **dedicated New Tab page**, or **random Web Push notifications on your smartphone**.
 - **Visualizes your knowledge**: interactive topic graph (K-means clustering + Cytoscape.js) and activity/storage dashboard.
 
-**Privacy first:** No OpenAI, Gemini cloud, or external server. The ML model (~23 MB) is downloaded once from HuggingFace and cached in Chrome; all pages, embeddings, summaries, and cards stay in your browser’s IndexedDB.
+### Privacy & Strict Local / Cloud Boundary
+- **100% local in Chrome (`PGlite` / IndexedDB)**: your browsing history, extracted article text, local summaries, vector embeddings, and knowledge graph **never leave your computer**. The ML model (~23 MB) is downloaded once from HuggingFace and cached locally.
+- **100% optional mobile sync (`Supabase` + RLS)**: without signing in, the extension runs completely offline with zero network calls. If you connect an account, **only your Remember cards and reminder schedule** sync to Supabase, strictly isolated per user via PostgreSQL *Row Level Security* (`auth.uid() = user_id`).
 
 ---
 
@@ -25,68 +27,75 @@ Your browser history records everything — login pages, tabs opened for 2 secon
 
 | Area | What you get |
 |---|---|
-| **Smart Capture** | Auto-filtered, Hybrid (default), or Manual-only modes · `Alt+Shift+S` shortcut · Popup & right-click capture · Per-site blacklist |
+| **Smart Capture** | Hybrid (default), Auto-filtered, or Manual-only modes · `Alt+Shift+S` shortcut · Popup & right-click capture · Per-site blacklist |
 | **Hybrid Search** | Popup quick search + Side Panel explorer · Semantic cosine similarity + PostgreSQL FTS with term highlighting |
 | **Contextual Recall** | Read-only suggestions ~2 s after opening a related page · *"Why this link?"* drawer with shared keywords & closest passage |
 | **Local Summaries** | Automatic summary on capture (Chrome Built-in `Summarizer` / Gemini Nano when ready, universal MiniLM extractive fallback otherwise) |
-| **Remember & Reminders** | Highlight-to-card, summary-to-card, or manual cards · SM-2 spaced repetition · Pseudo-random Chrome notifications in your time windows · New Tab card & dual Web/Memory search |
+| **Remember & Browser Reminders** | Highlight-to-card, summary-to-card, or manual cards · SM-2 spaced repetition · Pseudo-random Chrome notifications · New Tab review |
+| **Mobile PWA & Web Push** | Bidirectional Chrome ↔ Mobile card sync · Create & review cards offline/online on your phone · Random Web Push reminders (Android & iOS 16.4+, even with PC off) |
 | **Graph & Stats** | Interactive knowledge constellation · Daily activity, top domains, topic clusters, DB size, pin protection, and automatic retention purge |
 
 ---
 
-## Prerequisites
+## 📱 3-Minute Setup for Friends & Testers (No Dev Tools Needed)
+
+1. **Install the Chrome Extension**
+   - Unzip the provided `.zip` archive into a permanent folder (do not move or delete it afterward).
+   - Open `chrome://extensions`, enable **Developer mode** (top right), click **"Load unpacked"**, and select the unzipped folder containing `manifest.json`.
+2. **Create your account (optional — only needed for mobile sync)**
+   - In Chrome, open **⚙ Settings → Compte & Synchronisation Mobile** (or sign up directly from the mobile app).
+   - Enter your email and password → **Créer un compte**, then click the confirmation link sent to your email *(each user gets a private, RLS-isolated account)*.
+3. **Install the Mobile PWA**
+   - On your phone, open **https://second-brain-hazel-sigma.vercel.app**:
+     - **iPhone (iOS 16.4+)**: in Safari, tap **Share** → **"Add to Home Screen"** *(required by iOS to enable Web Push notifications)*, then launch the app from your Home Screen.
+     - **Android**: in Chrome, open menu `⋮` → **"Install app"** (or *Add to Home screen*).
+4. **Enable Random Push Reminders**
+   - Sign in with the same account in the mobile app → **Rappels** tab → tap **"Activer les notifications sur cet appareil"** (and test immediately with **"Tester une notification"**).
+
+---
+
+## Developer Setup
+
+### Prerequisites
 
 - **Node.js** ≥ 18
 - **pnpm** ≥ 9 (`corepack enable pnpm` or `npm install -g pnpm`)
 - **Chrome** ≥ 114 (Side Panel + Offscreen Document APIs)
 
----
-
-## Installation & Quick Start
-
-### 1. Clone and install dependencies
+### 1. Clone and install workspace dependencies
 
 ```bash
-git clone <repo-url>
-cd second-brain
+git clone https://github.com/cedric20061/second_brain.git
+cd second_brain
 pnpm install
 ```
 
-`postinstall` automatically runs `scripts/copy-ort-wasm.mjs` to copy the ONNX Runtime WebAssembly files into `public/wasm/` so everything complies with Chrome Manifest V3 CSP (no CDN scripts).
+`postinstall` automatically runs `scripts/copy-ort-wasm.mjs` to copy the ONNX Runtime WebAssembly files into `public/wasm/` (MV3 CSP-compliant, zero CDN scripts).
 
-### 2. Run in development mode (hot-reload)
+*(Optional — to enable Supabase cloud sync on a custom build, copy `.env.example` to `.env` and `mobile/.env.example` to `mobile/.env` with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`).*
+
+### 2. Run in development mode
 
 ```bash
+# Chrome extension with hot-reload
 pnpm dev
+
+# Companion Mobile PWA locally (http://localhost:5173)
+pnpm mobile:dev
 ```
 
-WXT opens a Chrome window with Second Brain loaded and hot-reload enabled.
-
-> **First launch:** the `Xenova/all-MiniLM-L6-v2` model (~23 MB, quantized `q8`) is downloaded once from HuggingFace and cached in the browser. All subsequent runs work offline.
-
-### 3. Build and load manually in Chrome
+### 3. Build and package
 
 ```bash
+# Production Chrome extension build (.output/chrome-mv3/)
 pnpm build
-```
 
-1. Open `chrome://extensions`
-2. Enable **Developer mode** (top right)
-3. Click **"Load unpacked"** and select `.output/chrome-mv3/`
-
-After rebuilding (`pnpm build`), click the reload icon `⟳` on the extension card in `chrome://extensions`.
-
-### 4. Package and share with testers (`.zip`)
-
-```bash
+# Package shareable Chrome extension archive (.output/*-chrome.zip)
 pnpm zip
-# Output: .output/second-brain-<version>-chrome.zip
-```
 
-**Tester instructions (no Node.js or pnpm required):**
-1. Unzip the archive into a permanent folder (do not move or delete it afterward).
-2. Open `chrome://extensions` and enable **Developer mode**.
-3. Click **"Load unpacked"** and select the unzipped folder containing `manifest.json`.
+# Production Mobile PWA build (mobile/dist/)
+pnpm mobile:build
+```
 
 ---
 
@@ -94,15 +103,15 @@ pnpm zip
 
 - **Quick search & page controls:** click the `◎` extension icon in Chrome’s toolbar to search your memory, force-capture the current page, view its summary, or exclude the site.
 - **Force-save any page:** press `Alt+Shift+S` (customizable at `chrome://extensions/shortcuts`) or right-click → **"Mémoriser cette page"**.
-- **Create a Remember card:** highlight text on any page → right-click → **"Retenir ceci (Remember)"**, or click **`+ Carte`** on any page summary.
-- **Review cards:** open a new tab (`Ctrl+T`), reply directly to a Chrome reminder notification, or open the Side Panel → **Remember** tab.
-- **Configure filters, retention & reminder hours:** click `⚙` in the Popup, Side Panel, or New Tab page.
+- **Create a Remember card:** highlight text on any webpage → right-click → **"Retenir ceci (Remember)"**, click **`+ Carte`** on any summary, or tap **`+ Nouvelle carte`** in the mobile PWA.
+- **Review cards:** tap a mobile Web Push notification, open a new Chrome tab (`Ctrl+T`), reply directly to a Chrome reminder notification, or open the Side Panel → **Remember** tab.
+- **Configure filters, retention, account & reminder windows:** click `⚙` in the Popup, Side Panel, or New Tab page.
 
 ---
 
 ## Documentation
 
-For architecture diagrams, internal pipelines (Capture, Suggestions, Summarization, Search, Graph, Remember/Reminders), file-by-file reference, tunable parameters, and troubleshooting:
+For architecture diagrams (Chrome MV3 + Supabase + Web Push PWA), internal pipelines, SQL/RLS schema, file-by-file reference, tunable parameters, and troubleshooting:
 
 - **English:** [docs/DOCUMENTATION.md](./docs/DOCUMENTATION.md)
 - **Français :** [docs/DOCUMENTATION_fr.md](./docs/DOCUMENTATION_fr.md)

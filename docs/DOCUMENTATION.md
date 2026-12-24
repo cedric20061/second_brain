@@ -1,4 +1,4 @@
-# ◎ Second Brain — Technical Documentation (v3.0)
+# ◎ Second Brain — Technical Documentation (v3.2)
 
 *Version française : [DOCUMENTATION_fr.md](./DOCUMENTATION_fr.md) · Back to [README.md](../README.md)*
 
@@ -16,6 +16,7 @@
    - [4.4 Hybrid Search](#44-hybrid-search)
    - [4.5 Knowledge Graph & Clustering](#45-knowledge-graph--clustering)
    - [4.6 Remember Cards & Browser Reminders](#46-remember-cards--browser-reminders)
+   - [4.7 Supabase Cloud Sync & Mobile PWA](#47-supabase-cloud-sync--mobile-pwa)
 5. [Database Schema & Migrations](#5-database-schema--migrations)
 6. [Role of Each File](#6-role-of-each-file)
 7. [Messaging Contract](#7-messaging-contract)
@@ -40,7 +41,10 @@
 | Content extraction | **Mozilla Readability** (`isProbablyReaderable` + `Readability`) + **DOMPurify** |
 | Clustering & Graph | **ml-kmeans** (k-means++), **graphology**, **Cytoscape.js** |
 | Charts | **Recharts** |
-| Spaced repetition | Custom **SM-2** scheduler (`core/remember/sm2.ts`) |
+| Spaced repetition | Custom **SM-2** scheduler (`core/remember/sm2.ts` & `mobile/src/lib/sm2.ts`) |
+| Optional cloud sync & Push | **Supabase** (Auth, PostgreSQL + **RLS**, **Vault**, `pg_cron` + `pg_net`, Deno **Edge Functions**) |
+| Web Push encryption | Pure Web Crypto **RFC 8291** (`aes128gcm` ECDH P-256) + **RFC 8292** (VAPID `ES256`) |
+| Companion mobile app | **React 19 + TypeScript + Vite PWA** (`mobile/`), offline + Web Push Service Worker, hosted on **Vercel** |
 
 ---
 
@@ -102,6 +106,7 @@ second-brain/
 │   ├── cardsRepository.ts            # Remember cards CRUD, due queries, SM-2 review updates
 │   ├── settingsStorage.ts            # browser.storage.sync wrapper + change listener
 │   ├── reminderStateStorage.ts       # browser.storage.local daily quota + notification→card bindings
+│   ├── supabaseSync.ts               # Supabase REST Auth + bidirectional incremental sync (Push/Pull LWW)
 │   └── migrations/
 │       ├── 001_init.sql              # pages + page_embeddings + HNSW index
 │       ├── 002_add_keywords.sql      # keywords JSONB column
@@ -109,7 +114,28 @@ second-brain/
 │       ├── 004_add_clusters.sql      # cluster_id column
 │       ├── 005_add_retention_and_dedup.sql # last_accessed_at, pinned, content_hash
 │       ├── 006_add_summary.sql       # summary TEXT column
-│       └── 007_add_cards.sql         # cards table (SM-2 fields + ON DELETE SET NULL FK)
+│       ├── 007_add_cards.sql         # cards table (SM-2 fields + ON DELETE SET NULL FK)
+│       └── 008_add_card_sync.sql     # sync_id, updated_at, dirty, deleted_at columns on cards
+│
+├── supabase/                         # Optional cloud backend (Remember cards & Push only)
+│   ├── migrations/
+│   │   └── 20261223215500_init_remember_cloud.sql # Cloud tables, RLS policies, Vault + pg_cron jobs
+│   └── functions/
+│       └── send-reminders/
+│           ├── index.ts              # Edge Function: timezone/window random draw + one-click test push
+│           └── webpush.ts            # Pure Web Crypto RFC 8291 (aes128gcm) + VAPID ES256 implementation
+│
+├── mobile/                           # Standalone companion Mobile PWA (pnpm workspace package)
+│   ├── index.html
+│   ├── vite.config.ts
+│   ├── public/
+│   │   ├── manifest.webmanifest      # Standalone PWA manifest + Android Web Share Target
+│   │   ├── sw.js                     # Service Worker: offline app-shell cache + Web Push handler
+│   │   └── icons/                    # 180×180 (Apple), 192×192, and 512×512 app icons
+│   └── src/
+│       ├── App.tsx                   # Auth + 3 mobile tabs: Review, Cards, Reminders
+│       ├── styles.css                # Mobile-first dark design system (iOS safe-area support)
+│       └── lib/                      # sm2.ts, api.ts, push.ts, useRememberStore.ts
 │
 ├── messaging/
 │   └── messageTypes.ts               # Single typed contract for all runtime & tab messages
@@ -223,6 +249,38 @@ Triggered on demand from the Side Panel **Graph** tab (cached 10 minutes in memo
    - When triggered, queries `GET_DUE_CARD` (avoiding repeating the last shown card) and creates a `chrome.notifications` alert with **✓ Je savais** and **↺ J’avais oublié** buttons wired directly to `REVIEW_CARD`.
    - `entrypoints/newtab/NewTab.tsx` surfaces a due card on every new tab (toggleable in Options) alongside a clock and a dual **Web / Second Brain** search bar.
 
+### 4.7 Supabase Cloud Sync & Mobile PWA
+
+Designed so users can add/review cards on their phone and receive random reminders throughout the day (even with their computer turned off) while keeping browsing history 100% local:
+
+```text
+┌───────────────────────────┐        HTTPS / PostgREST + RLS         ┌──────────────────────────────┐
+│  Chrome Extension (MV3)   │◀──────────────────────────────────────▶│      Supabase (Free Tier)    │
+│  • Pages/vectors: LOCAL   │     Only cards & reminder_settings     │  • Auth (Email + JWT)        │
+│  • Cards: PGlite ↔ Sync   │                                        │  • PostgreSQL + strict RLS   │
+└───────────────────────────┘                                        │  • Vault (VAPID & cron key)  │
+                                                                     │  • pg_cron (*/15 * * * *)    │
+┌───────────────────────────┐        HTTPS / PostgREST + Web Push    │  • Edge Fn `send-reminders`  │
+│   Mobile PWA (Vercel)     │◀──────────────────────────────────────▶└──────────────┬───────────────┘
+│  • Card creation & SM-2   │                                                       │ Web Push RFC 8291
+│  • Offline local cache    │◀──────────────────────────────────────────────────────┘ (FCM / Apple APNs)
+└───────────────────────────┘
+```
+
+1. **Strict privacy boundary**: local `pages` and `page_embeddings` never touch the network. Only `cards`, `reminder_settings`, and `push_subscriptions` exist in Supabase, isolated per user via `ENABLE ROW LEVEL SECURITY` (`(select auth.uid()) = user_id`).
+2. **Bidirectional incremental sync** (`storage/supabaseSync.ts` & `mobile/src/lib/useRememberStore.ts`):
+   - Every card carries a universal UUID `sync_id`, an `updated_at` cursor, a local `dirty` flag, and a soft-delete tombstone (`deleted_at` in PGlite / `deleted` in Supabase).
+   - **Push**: batch `UPSERT` (`on_conflict=sync_id`) of all `dirty = TRUE` rows, followed by physical local cleanup of confirmed tombstones.
+   - **Pull**: incremental fetch (`updated_at > lastSyncedAt`) with **Last-Write-Wins** conflict resolution (`remote.updated_at >= local.updated_at`).
+   - Because Chrome MV3 `offscreen.html` only exposes `chrome.runtime` (not `chrome.storage`), Auth sessions and `lastSyncedAt` persist in the extension origin’s `localStorage`, while `browser.storage.sync` reminder settings are retrieved via `GET_REMINDER_SETTINGS_INTERNAL`.
+3. **Server-side random Web Push engine** (`supabase/functions/send-reminders/`):
+   - Invoked every 15 minutes via `pg_cron` + `pg_net` (`private.invoke_send_reminders()` reads `project_url` and `cron_secret` from **Supabase Vault**).
+   - Evaluates each subscribed user’s local hour (`timezone`), resets `sent_today` on local midnight, enforces `windows`, `max_per_day`, and `min_gap_minutes`, and performs a **proportional random draw** across remaining window minutes so reminders spread naturally across the day.
+   - Encrypts the due card payload using pure Web Crypto **RFC 8291 (`aes128gcm`)** signed with **VAPID ES256**, and automatically deletes stale `404`/`410` push endpoints.
+4. **Mobile PWA** (`mobile/`, deployed at `https://second-brain-hazel-sigma.vercel.app`):
+   - Automatically consumes Supabase email confirmation redirects (`#access_token=...`) via `consumeAuthHashFromUrl()`.
+   - Dynamically fetches the public VAPID key from `public.push_public_config`, guides iOS users through *Add to Home Screen* when needed, and deep-links notifications straight to `/?card=<syncId>`.
+
 ---
 
 ## 5. Database Schema & Migrations
@@ -238,6 +296,9 @@ All SQL files in `storage/migrations/` are idempotent (`IF NOT EXISTS`) and run 
 | `005_add_retention_and_dedup.sql` | `last_accessed_at`, `pinned`, `content_hash` + indexes |
 | `006_add_summary.sql` | `summary TEXT` on `pages` |
 | `007_add_cards.sql` | `cards` table (`content`, `note`, `source`, `due_at`, `interval`, `ease`, `reps`, optional `page_id`) |
+| `008_add_card_sync.sql` | Sync columns on `cards` (`sync_id` unique UUID, `updated_at`, `dirty`, `deleted_at`) |
+
+On Supabase (`supabase/migrations/20261223215500_init_remember_cloud.sql`), 4 RLS-protected public tables power cloud sync and push: `public.cards`, `public.reminder_settings`, `public.push_subscriptions`, and `public.push_public_config` (read-only public VAPID key).
 
 ---
 
@@ -256,6 +317,7 @@ All message types are centralized in `messaging/messageTypes.ts`:
 - **Search & Library**: `SEARCH`, `GET_RECENT`, `DELETE_PAGE`, `TOUCH_PAGE`, `TOGGLE_PIN`, `PURGE_OLD_PAGES`
 - **Graph & Stats**: `BUILD_GRAPH`, `GET_STATS`
 - **Remember & Reminders**: `CREATE_CARD`, `GET_CARDS`, `GET_DUE_CARD`, `UPDATE_CARD`, `REVIEW_CARD`, `DELETE_CARD`, `GET_REMINDER_STATUS`, `TRIGGER_TEST_REMINDER`
+- **Cloud Auth & Sync**: `AUTH_GET_STATUS`, `AUTH_SIGN_IN`, `AUTH_SIGN_UP`, `AUTH_SIGN_OUT`, `SYNC_NOW`, `PUSH_REMINDER_SETTINGS`, `GET_REMINDER_SETTINGS_INTERNAL`
 - **Tab pushes (Background → Content)**: `SHOW_SUGGESTIONS`, `FORCE_CAPTURE`, `SHOW_TOAST`
 
 ---
@@ -296,3 +358,7 @@ All message types are centralized in `messaging/messageTypes.ts`:
   Verify the site isn’t excluded by `urlFilter.ts` or your blacklist, confirm at least one page is indexed in **Stats**, and stay on the tab for ~2 seconds. For pages captured before v2.5/v3, press `Alt+Shift+S` to force re-indexing with the improved title-anchored embedding.
 - **Notifications don’t show on Windows**  
   Check Windows Focus Assist / Do Not Disturb settings and ensure Chrome notifications are enabled in Windows Settings → System → Notifications.
+- **Web Push unavailable on iPhone (iOS)**  
+  On iOS 16.4+, Apple only enables Web Push inside installed Home Screen web apps: open the PWA URL in Safari → **Share** → **Add to Home Screen**, then launch the app from the Home Screen before enabling notifications in the *Rappels* tab.
+- **Supabase confirmation email redirects to `localhost`**  
+  In Supabase Dashboard → *Authentication → URL Configuration*, set **Site URL** to your HTTPS PWA URL (`https://second-brain-hazel-sigma.vercel.app`) and add it to **Redirect URLs**.
