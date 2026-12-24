@@ -27,6 +27,9 @@ export default function SidePanel() {
     cards,
     dueCount,
     loading: cardsLoading,
+    syncStatus,
+    syncing,
+    syncNow,
     create: createCard,
     update: updateCard,
     review: reviewCard,
@@ -137,6 +140,9 @@ export default function SidePanel() {
           <RememberView
             cards={cards}
             loading={cardsLoading}
+            syncStatus={syncStatus}
+            syncing={syncing}
+            onSyncNow={syncNow}
             onCreate={createCard}
             onUpdate={updateCard}
             onReview={reviewCard}

@@ -3,7 +3,9 @@ import type { ExtractedPage, SearchResult } from '../core/types';
 import type { DashboardStats } from '../storage/statsRepository';
 import type { RecentPage } from '../storage/pagesRepository';
 import type { CreateCardInput, RememberCard } from '../storage/cardsRepository';
+import type { SyncStatus } from '../storage/supabaseSync';
 import type { ReviewRating } from '../core/remember/sm2';
+import type { ReminderSettings } from '../core/remember/scheduler';
 import type { SerializedGraph } from '../core/graph/buildGraph';
 
 export type ExtensionMessage =
@@ -26,7 +28,13 @@ export type ExtensionMessage =
   | { type: 'REVIEW_CARD';          payload: { id: number; rating: ReviewRating } }
   | { type: 'DELETE_CARD';          payload: { id: number } }
   | { type: 'GET_REMINDER_STATUS' }
-  | { type: 'TRIGGER_TEST_REMINDER' };
+  | { type: 'TRIGGER_TEST_REMINDER' }
+  | { type: 'GET_SYNC_STATUS' }
+  | { type: 'AUTH_SIGN_IN';         payload: { email: string; password: string } }
+  | { type: 'AUTH_SIGN_UP';         payload: { email: string; password: string } }
+  | { type: 'AUTH_SIGN_OUT' }
+  | { type: 'SYNC_CARDS' }
+  | { type: 'GET_REMINDER_SETTINGS_INTERNAL' };
 
 export type OffscreenMessage = ExtensionMessage & { target: 'offscreen' };
 
@@ -57,8 +65,10 @@ export type ExtensionResponse =
   | { type: 'DUE_CARD_DATA';    card: RememberCard | null; dueCount: number }
   | { type: 'CARD_DELETED' }
   | { type: 'REMINDER_STATUS';  sentToday: number; maxPerDay: number; nextScheduledAt: number | null }
-  | { type: 'REMINDER_TEST_OK'; message: string }
-  | { type: 'ERROR';            message: string };
+  | { type: 'REMINDER_TEST_OK';       message: string }
+  | { type: 'REMINDER_SETTINGS_DATA'; reminders: ReminderSettings }
+  | { type: 'SYNC_STATUS_DATA';       status: SyncStatus; notice?: string }
+  | { type: 'ERROR';                  message: string };
 
 export function sendMessage(message: ExtensionMessage): Promise<ExtensionResponse> {
   return browser.runtime.sendMessage(message);

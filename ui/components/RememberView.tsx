@@ -1,11 +1,15 @@
 // ui/components/RememberView.tsx
 import { useState, useMemo } from 'react';
 import type { CardSource, CreateCardInput, RememberCard } from '../../storage/cardsRepository';
+import type { SyncStatus } from '../../storage/supabaseSync';
 import type { ReviewRating } from '../../core/remember/sm2';
 
 interface RememberViewProps {
   cards: RememberCard[];
   loading: boolean;
+  syncStatus?: SyncStatus | null;
+  syncing?: boolean;
+  onSyncNow?: () => Promise<void>;
   onCreate: (input: CreateCardInput) => Promise<RememberCard | null>;
   onUpdate: (id: number, content: string, note?: string | null) => Promise<RememberCard | null>;
   onReview: (id: number, rating: ReviewRating) => Promise<RememberCard | null>;
@@ -23,6 +27,9 @@ const SOURCE_LABELS: Record<CardSource, string> = {
 export function RememberView({
   cards,
   loading,
+  syncStatus,
+  syncing = false,
+  onSyncNow,
   onCreate,
   onUpdate,
   onReview,
@@ -108,14 +115,34 @@ export function RememberView({
             Toutes ({cards.length})
           </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowNewForm((v) => !v)}
-          style={s.addBtn}
-          title="Créer une carte manuellement"
-        >
-          {showNewForm ? 'Annuler' : '+ Carte'}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {syncStatus?.connected && onSyncNow && (
+            <button
+              type="button"
+              onClick={onSyncNow}
+              disabled={syncing}
+              style={{
+                ...s.syncBtn,
+                color: syncStatus.lastError ? 'var(--error)' : 'var(--text-secondary)',
+              }}
+              title={
+                syncStatus.lastError
+                  ? `Erreur sync : ${syncStatus.lastError}`
+                  : `Synchronisé (${syncStatus.email}) — cliquer pour synchroniser`
+              }
+            >
+              {syncing ? '↻ …' : syncStatus.pendingCount > 0 ? `↻ ${syncStatus.pendingCount}` : '↻'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowNewForm((v) => !v)}
+            style={s.addBtn}
+            title="Créer une carte manuellement"
+          >
+            {showNewForm ? 'Annuler' : '+ Carte'}
+          </button>
+        </div>
       </div>
 
       {/* Formulaire de création manuelle */}
@@ -372,6 +399,11 @@ const s: Record<string, React.CSSProperties> = {
     background: 'var(--accent)', color: '#fff', border: 'none',
     fontSize: 11, fontWeight: 500, padding: '4px 10px',
     borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontFamily: 'var(--font-ui)',
+  },
+  syncBtn: {
+    background: 'var(--bg-surface)', border: '1px solid var(--border)',
+    fontSize: 11, padding: '4px 7px', borderRadius: 'var(--radius-sm)',
+    cursor: 'pointer', fontFamily: 'var(--font-mono)',
   },
   form: {
     padding: '10px 12px', borderBottom: '1px solid var(--border)',

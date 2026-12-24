@@ -33,6 +33,14 @@ import {
   reviewCard,
   deleteCard,
 } from '../../storage/cardsRepository';
+import {
+  getSyncStatus,
+  isCloudConnected,
+  signInCloud,
+  signOutCloud,
+  signUpCloud,
+  syncCardsNow,
+} from '../../storage/supabaseSync';
 import { computeContentHash, normalizeUrl } from '../../core/extraction/urlNormalizer';
 import type { SearchResult } from '../../core/types';
 
@@ -134,6 +142,7 @@ async function handleOffscreenMessage(message: OffscreenMessage): Promise<Extens
         if (existing) payload.pageId = existing.id;
       }
       const card = await createCard(payload);
+      triggerBackgroundSync();
       return { type: 'CARD_DATA', card };
     }
 
@@ -159,23 +168,64 @@ async function handleOffscreenMessage(message: OffscreenMessage): Promise<Extens
         note: message.payload.note,
       });
       if (!card) return { type: 'ERROR', message: 'Carte introuvable.' };
+      triggerBackgroundSync();
       return { type: 'CARD_DATA', card };
     }
 
     case 'REVIEW_CARD': {
       const card = await reviewCard(message.payload.id, message.payload.rating);
       if (!card) return { type: 'ERROR', message: 'Carte introuvable.' };
+      triggerBackgroundSync();
       return { type: 'CARD_DATA', card };
     }
 
     case 'DELETE_CARD': {
-      await deleteCard(message.payload.id);
+      const connected = await isCloudConnected();
+      await deleteCard(message.payload.id, connected);
+      if (connected) triggerBackgroundSync();
       return { type: 'CARD_DELETED' };
+    }
+
+    case 'GET_SYNC_STATUS': {
+      const status = await getSyncStatus();
+      return { type: 'SYNC_STATUS_DATA', status };
+    }
+
+    case 'AUTH_SIGN_IN': {
+      const { status, notice } = await signInCloud(
+        message.payload.email,
+        message.payload.password,
+      );
+      return { type: 'SYNC_STATUS_DATA', status, notice };
+    }
+
+    case 'AUTH_SIGN_UP': {
+      const { status, notice } = await signUpCloud(
+        message.payload.email,
+        message.payload.password,
+      );
+      return { type: 'SYNC_STATUS_DATA', status, notice };
+    }
+
+    case 'AUTH_SIGN_OUT': {
+      const status = await signOutCloud();
+      return { type: 'SYNC_STATUS_DATA', status, notice: 'Déconnecté.' };
+    }
+
+    case 'SYNC_CARDS': {
+      const status = await syncCardsNow();
+      return { type: 'SYNC_STATUS_DATA', status };
     }
 
     default:
       return { type: 'ERROR', message: `Message non supporté par le moteur : ${(message as ExtensionMessage).type}` };
   }
+}
+
+function triggerBackgroundSync(): void {
+  syncCardsNow().catch((err) =>
+    console.warn('[Second Brain] Sync arrière-plan ignorée :', err),
+  );
 }
 
 const SUGGESTION_PURE_VECTOR_THRESHOLD = 0.55;

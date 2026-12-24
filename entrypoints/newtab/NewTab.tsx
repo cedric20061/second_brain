@@ -55,6 +55,14 @@ export default function NewTab() {
       setCardEnabled(enabled);
       if (enabled) {
         loadDueCard();
+        // Synchronise en tâche de fond avec le mobile si un compte est connecté
+        sendMessage({ type: 'GET_SYNC_STATUS' })
+          .then((res) => {
+            if (res?.type === 'SYNC_STATUS_DATA' && res.status.connected) {
+              return sendMessage({ type: 'SYNC_CARDS' }).then(() => loadDueCard());
+            }
+          })
+          .catch(() => {});
       } else {
         setCardLoaded(true);
       }

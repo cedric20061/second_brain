@@ -30,6 +30,7 @@ const MENU_BLACKLIST_DOMAIN = 'sb-blacklist-domain';
 const MENU_REMEMBER_SELECTION = 'sb-remember-selection';
 const ALARM_RETENTION_PURGE = 'sb-retention-purge';
 const ALARM_REMEMBER_REMINDER = 'sb-remember-reminder';
+const ALARM_CLOUD_SYNC = 'sb-cloud-sync';
 const OFFSCREEN_PATH = 'offscreen.html';
 
 let creatingOffscreen: Promise<void> | null = null;
@@ -59,26 +60,33 @@ export default defineBackground(() => {
       periodInMinutes: 60 * 24,
     });
 
+    browser.alarms.create(ALARM_CLOUD_SYNC, {
+      periodInMinutes: 30,
+    });
+
     scheduleNextReminderAlarm().catch((err) =>
       console.error('[Second Brain] Erreur planification rappel :', err),
     );
   });
 
-  // Re-planifie le rappel au démarrage du navigateur
+  // Re-planifie le rappel et l'alarme de sync au démarrage du navigateur
   browser.runtime.onStartup.addListener(() => {
+    browser.alarms.create(ALARM_CLOUD_SYNC, { periodInMinutes: 30 });
     scheduleNextReminderAlarm().catch((err) =>
       console.error('[Second Brain] Erreur planification rappel au démarrage :', err),
     );
+    forwardToOffscreen({ type: 'SYNC_CARDS' }).catch(() => {});
   });
 
-  // Re-planifie dès que les réglages de rappel changent dans les options
+  // Re-planifie dès que les réglages de rappel changent dans les options (et pousse vers Supabase)
   onSettingsChanged(() => {
     scheduleNextReminderAlarm(true).catch((err) =>
       console.error('[Second Brain] Erreur re-planification rappel :', err),
     );
+    forwardToOffscreen({ type: 'SYNC_CARDS' }).catch(() => {});
   });
 
-  // Alarmes : purge quotidienne + rappels Remember pseudo-aléatoires
+  // Alarmes : purge quotidienne + rappels Remember pseudo-aléatoires + sync cloud périodique
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === ALARM_RETENTION_PURGE) {
       getSettings().then((settings) => {
@@ -89,6 +97,11 @@ export default defineBackground(() => {
           }).catch((err) => console.error('[Second Brain] Erreur purge auto :', err));
         }
       });
+      return;
+    }
+
+    if (alarm.name === ALARM_CLOUD_SYNC) {
+      forwardToOffscreen({ type: 'SYNC_CARDS' }).catch(() => {});
       return;
     }
 
@@ -202,6 +215,12 @@ export default defineBackground(() => {
       }
       if (msg.type === 'TRIGGER_TEST_REMINDER') {
         handleTriggerTestReminder().then(sendResponse);
+        return true;
+      }
+      if (msg.type === 'GET_REMINDER_SETTINGS_INTERNAL') {
+        getSettings()
+          .then((s) => sendResponse({ type: 'REMINDER_SETTINGS_DATA', reminders: s.reminders }))
+          .catch((err) => sendResponse({ type: 'ERROR', message: (err as Error).message }));
         return true;
       }
 

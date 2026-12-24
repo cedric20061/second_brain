@@ -22,6 +22,7 @@ import {
   getSummarizerEngineInfo,
   type SummarizerEngineInfo,
 } from '../../core/indexing/summarize';
+import type { SyncStatus } from '../../storage/supabaseSync';
 
 const MODE_OPTIONS: Array<{ value: CaptureMode; label: string; desc: string }> = [
   {
@@ -56,6 +57,20 @@ export default function Options() {
   const [testReminderMsg, setTestReminderMsg] = useState<string | null>(null);
   const [newWinStart, setNewWinStart] = useState(19);
   const [newWinEnd, setNewWinEnd] = useState(21);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authFeedback, setAuthFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  const refreshSyncStatus = () => {
+    sendMessage({ type: 'GET_SYNC_STATUS' })
+      .then((res) => {
+        if (res.type === 'SYNC_STATUS_DATA') setSyncStatus(res.status);
+      })
+      .catch(() => {});
+  };
 
   const refreshReminderStatus = () => {
     sendMessage({ type: 'GET_REMINDER_STATUS' })
@@ -78,6 +93,7 @@ export default function Options() {
     });
     getSummarizerEngineInfo().then(setSummarizerInfo);
     refreshReminderStatus();
+    refreshSyncStatus();
   }, []);
 
   const flashSaved = () => {
@@ -121,6 +137,61 @@ export default function Options() {
       setTestReminderMsg(res.message);
     } else if (res.type === 'ERROR') {
       setTestReminderMsg(res.message);
+    }
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (authBusy || !authEmail.trim() || !authPassword) return;
+    setAuthBusy(true);
+    setAuthFeedback(null);
+
+    const res = await sendMessage({
+      type: authMode === 'signin' ? 'AUTH_SIGN_IN' : 'AUTH_SIGN_UP',
+      payload: { email: authEmail.trim(), password: authPassword },
+    });
+
+    setAuthBusy(false);
+    if (res.type === 'SYNC_STATUS_DATA') {
+      setSyncStatus(res.status);
+      if (res.status.connected) {
+        setAuthPassword('');
+      }
+      if (res.notice) {
+        setAuthFeedback({ text: res.notice, isError: false });
+      }
+    } else if (res.type === 'ERROR') {
+      setAuthFeedback({ text: res.message, isError: true });
+    }
+  };
+
+  const handleManualSync = async () => {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setAuthFeedback(null);
+    const res = await sendMessage({ type: 'SYNC_CARDS' });
+    setAuthBusy(false);
+    if (res.type === 'SYNC_STATUS_DATA') {
+      setSyncStatus(res.status);
+      setAuthFeedback(
+        res.status.lastError
+          ? { text: res.status.lastError, isError: true }
+          : { text: 'Synchronisation terminée.', isError: false },
+      );
+    } else if (res.type === 'ERROR') {
+      setAuthFeedback({ text: res.message, isError: true });
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setAuthFeedback(null);
+    const res = await sendMessage({ type: 'AUTH_SIGN_OUT' });
+    setAuthBusy(false);
+    if (res.type === 'SYNC_STATUS_DATA') {
+      setSyncStatus(res.status);
+      setAuthFeedback({ text: 'Compte déconnecté (tes cartes locales sont conservées).', isError: false });
     }
   };
 
@@ -546,7 +617,169 @@ export default function Options() {
           </div>
         </section>
 
-        {/* 7. Moteur de résumé */}
+        {/* 7. Compte & Synchronisation Mobile (V3.2) */}
+        <section style={s.card}>
+          <div style={s.engineHeader}>
+            <h2 style={{ ...s.sectionTitle, marginBottom: 0 }}>Compte & Synchronisation Mobile</h2>
+            {syncStatus && (
+              <span
+                style={{
+                  ...s.engineBadge,
+                  ...(syncStatus.connected ? s.engineBadgeGemini : s.engineBadgeMinilm),
+                }}
+              >
+                {syncStatus.connected ? 'Synchronisé' : 'Local uniquement'}
+              </span>
+            )}
+          </div>
+          <p style={{ ...s.sectionDesc, marginTop: 8 }}>
+            Optionnel : connecte un compte pour synchroniser tes <strong>cartes Remember</strong> et tes{' '}
+            <strong>plages de rappels</strong> avec l’application mobile. Ton historique de navigation, tes pages et
+            tes embeddings restent 100 % locaux dans Chrome.
+          </p>
+
+          {syncStatus && !syncStatus.configured ? (
+            <p style={s.muted}>
+              Configuration cloud absente (<code style={s.code}>VITE_SUPABASE_URL</code> /{' '}
+              <code style={s.code}>VITE_SUPABASE_PUBLISHABLE_KEY</code>).
+            </p>
+          ) : syncStatus?.connected ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={s.reminderMeta}>
+                <span>
+                  Compte : <code style={s.code}>{syncStatus.email}</code>
+                </span>
+                <span>
+                  Dernière sync :{' '}
+                  <code style={s.code}>
+                    {syncStatus.lastSyncedAt ? formatSyncTime(syncStatus.lastSyncedAt) : 'jamais'}
+                  </code>
+                </span>
+                {syncStatus.pendingCount > 0 && (
+                  <span>
+                    En attente : <code style={s.code}>{syncStatus.pendingCount}</code>
+                  </span>
+                )}
+              </div>
+
+              {syncStatus.lastError && (
+                <p style={{ fontSize: 12, color: 'var(--error)' }}>{syncStatus.lastError}</p>
+              )}
+              {authFeedback && (
+                <p
+                  style={{
+                    fontSize: 12,
+                    color: authFeedback.isError ? 'var(--error)' : 'var(--success)',
+                  }}
+                >
+                  {authFeedback.text}
+                </p>
+              )}
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleManualSync}
+                  style={s.primaryBtn}
+                >
+                  {authBusy ? 'Synchronisation…' : '↻ Synchroniser maintenant'}
+                </button>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleSignOut}
+                  style={s.secondaryBtn}
+                >
+                  Se déconnecter
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('signin');
+                    setAuthFeedback(null);
+                  }}
+                  style={{
+                    ...s.secondaryBtn,
+                    borderColor: authMode === 'signin' ? 'var(--accent)' : 'var(--border)',
+                    color: authMode === 'signin' ? 'var(--text-primary)' : 'var(--text-muted)',
+                  }}
+                >
+                  Se connecter
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('signup');
+                    setAuthFeedback(null);
+                  }}
+                  style={{
+                    ...s.secondaryBtn,
+                    borderColor: authMode === 'signup' ? 'var(--accent)' : 'var(--border)',
+                    color: authMode === 'signup' ? 'var(--text-primary)' : 'var(--text-muted)',
+                  }}
+                >
+                  Créer un compte
+                </button>
+              </div>
+
+              <div style={s.grid}>
+                <label style={s.field}>
+                  <span style={s.fieldLabel}>Adresse email</span>
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="toi@exemple.fr"
+                    style={s.input}
+                  />
+                </label>
+
+                <label style={s.field}>
+                  <span style={s.fieldLabel}>Mot de passe (min. 6 caractères)</span>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="••••••••"
+                    style={s.input}
+                  />
+                </label>
+              </div>
+
+              {authFeedback && (
+                <p
+                  style={{
+                    fontSize: 12,
+                    color: authFeedback.isError ? 'var(--error)' : 'var(--success)',
+                  }}
+                >
+                  {authFeedback.text}
+                </p>
+              )}
+
+              <div>
+                <button type="submit" disabled={authBusy} style={s.primaryBtn}>
+                  {authBusy
+                    ? 'Chargement…'
+                    : authMode === 'signin'
+                      ? 'Se connecter et synchroniser'
+                      : 'Créer le compte'}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+
+        {/* 8. Moteur de résumé */}
         <section style={s.card}>
           <div style={s.engineHeader}>
             <h2 style={{ ...s.sectionTitle, marginBottom: 0 }}>Moteur de résumé local</h2>
@@ -786,4 +1019,10 @@ function formatScheduledTime(ts: number): string {
     d.getDate() === now.getDate();
   const time = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   return sameDay ? `aujourd’hui à ${time}` : `demain à ${time}`;
+}
+
+function formatSyncTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'inconnue';
+  return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }

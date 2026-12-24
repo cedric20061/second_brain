@@ -2,36 +2,71 @@
 import { useState, useEffect, useCallback } from 'react';
 import { sendMessage } from '../../messaging/messageTypes';
 import type { CreateCardInput, RememberCard } from '../../storage/cardsRepository';
+import type { SyncStatus } from '../../storage/supabaseSync';
 import type { ReviewRating } from '../../core/remember/sm2';
 
 export function useCards(active: boolean) {
   const [cards, setCards] = useState<RememberCard[]>([]);
   const [dueCount, setDueCount] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
+  const [syncing, setSyncing] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await sendMessage({ type: 'GET_CARDS', payload: { filter: 'all' } });
-      if (res.type === 'CARDS_DATA') {
-        setCards(res.cards);
-        setDueCount(res.dueCount);
+      const [cardsRes, statusRes] = await Promise.all([
+        sendMessage({ type: 'GET_CARDS', payload: { filter: 'all' } }),
+        sendMessage({ type: 'GET_SYNC_STATUS' }),
+      ]);
+      if (cardsRes.type === 'CARDS_DATA') {
+        setCards(cardsRes.cards);
+        setDueCount(cardsRes.dueCount);
+      }
+      if (statusRes.type === 'SYNC_STATUS_DATA') {
+        setSyncStatus(statusRes.status);
       }
     } finally {
       setLoading(false);
     }
   }, []);
 
-  // Charge le compteur au montage (pour le badge de l'onglet) et à l'activation de l'onglet
+  const syncNow = useCallback(async () => {
+    setSyncing(true);
+    try {
+      const syncRes = await sendMessage({ type: 'SYNC_CARDS' });
+      if (syncRes.type === 'SYNC_STATUS_DATA') {
+        setSyncStatus(syncRes.status);
+      }
+      const cardsRes = await sendMessage({ type: 'GET_CARDS', payload: { filter: 'all' } });
+      if (cardsRes.type === 'CARDS_DATA') {
+        setCards(cardsRes.cards);
+        setDueCount(cardsRes.dueCount);
+      }
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
+
+  // Charge le compteur au montage (pour le badge de l'onglet) et synchronise à l'activation
   useEffect(() => {
     if (active) {
-      refresh();
+      refresh().then(() => {
+        // Lance un pull/push silencieux si un compte cloud est connecté
+        sendMessage({ type: 'GET_SYNC_STATUS' })
+          .then((res) => {
+            if (res.type === 'SYNC_STATUS_DATA' && res.status.connected) {
+              syncNow();
+            }
+          })
+          .catch(() => {});
+      });
     } else {
       sendMessage({ type: 'GET_CARDS', payload: { filter: 'due' } }).then((res) => {
         if (res.type === 'CARDS_DATA') setDueCount(res.dueCount);
       });
     }
-  }, [active, refresh]);
+  }, [active, refresh, syncNow]);
 
   useEffect(() => {
     const onCardCreated = () => {
@@ -70,16 +105,31 @@ export function useCards(active: boolean) {
     return null;
   }, []);
 
-  const remove = useCallback(async (id: number) => {
-    const target = cards.find((c) => c.id === id);
-    const res = await sendMessage({ type: 'DELETE_CARD', payload: { id } });
-    if (res.type === 'CARD_DELETED') {
-      setCards((prev) => prev.filter((c) => c.id !== id));
-      if (target && target.dueAt <= Date.now()) {
-        setDueCount((n) => Math.max(0, n - 1));
+  const remove = useCallback(
+    async (id: number) => {
+      const target = cards.find((c) => c.id === id);
+      const res = await sendMessage({ type: 'DELETE_CARD', payload: { id } });
+      if (res.type === 'CARD_DELETED') {
+        setCards((prev) => prev.filter((c) => c.id !== id));
+        if (target && target.dueAt <= Date.now()) {
+          setDueCount((n) => Math.max(0, n - 1));
+        }
       }
-    }
-  }, [cards]);
+    },
+    [cards],
+  );
 
-  return { cards, dueCount, loading, refresh, create, update, review, remove };
+  return {
+    cards,
+    dueCount,
+    loading,
+    syncStatus,
+    syncing,
+    syncNow,
+    refresh,
+    create,
+    update,
+    review,
+    remove,
+  };
 }
