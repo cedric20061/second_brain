@@ -1,11 +1,11 @@
 // mobile/public/sw.js
 // Service Worker PWA Second Brain — Remember :
 // 1. Cache du shell applicatif (mode hors-ligne / chargement instantané)
-// 2. Réception des Web Push envoyés par l'Edge Function Supabase `send-reminders`
+// 2. Réception des Web Push envoyés par l'Edge Function Supabase `send-reminders` (Urgency: high)
 // 3. Navigation directe vers la carte ciblée au clic sur la notification (iOS & Android)
 
-const CACHE_NAME = 'sb-remember-pwa-v2';
-const SHELL_ASSETS = ['/', '/app', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CACHE_NAME = 'sb-remember-pwa-v3';
+const SHELL_ASSETS = ['/index.html', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -33,24 +33,30 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Ne jamais mettre en cache les appels API Supabase
-  if (url.origin !== self.location.origin) return;
+  // Ne jamais intercepter les appels API externes (Supabase) ni le script du Service Worker
+  if (url.origin !== self.location.origin || url.pathname === '/sw.js') return;
 
-  // Navigation HTML : réseau d'abord, repli sur le shell index.html hors-ligne
+  // Navigation HTML (/, /app, /privacy) : toujours revalider sur le réseau en premier
+  // pour éviter tout décalage HTML/CSS au rechargement, avec repli hors-ligne sur /index.html
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req.url, { cache: 'no-cache' })
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone));
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone));
+          }
           return res;
         })
-        .catch(() => caches.match('/index.html')),
+        .catch(async () => {
+          const cached = await caches.match('/index.html');
+          return cached || Response.error();
+        }),
     );
     return;
   }
 
-  // Assets statiques du même domaine : réseau d'abord avec mise en cache, repli hors-ligne
+  // Assets statiques versionnés (/assets/*, /icons/*, /manifest.webmanifest)
   event.respondWith(
     fetch(req)
       .then((res) => {
@@ -60,7 +66,10 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req)),
+      .catch(async () => {
+        const cached = await caches.match(req);
+        return cached || Response.error();
+      }),
   );
 });
 
@@ -107,7 +116,19 @@ self.addEventListener('push', (event) => {
     },
   };
 
-  event.waitUntil(self.registration.showNotification(payload.title, options));
+  // Important pour Android/FCM (Urgency: high) : toujours afficher une notification visible
+  // afin que Google Play Services ne dépriorise jamais l'application en mode Doze.
+  const showPromise = self.registration
+    .showNotification(payload.title, options)
+    .catch(() =>
+      self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: '/icons/icon-192.png',
+        data: options.data,
+      }),
+    );
+
+  event.waitUntil(showPromise);
 });
 
 // ── Clic sur notification ou bouton d'action ───────────────────────────────

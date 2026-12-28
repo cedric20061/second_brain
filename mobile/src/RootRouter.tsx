@@ -1,19 +1,31 @@
 // mobile/src/RootRouter.tsx
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import App from './App';
 import LandingPage from './LandingPage';
 import PrivacyPage from './PrivacyPage';
+import { isStandalonePwa } from './lib/push';
 
-function isStandalonePwa(): boolean {
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
-  );
+const STANDALONE_SESSION_KEY = 'sb_standalone_pwa';
+
+function checkStandaloneContext(): boolean {
+  if (isStandalonePwa()) {
+    try {
+      sessionStorage.setItem(STANDALONE_SESSION_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+    return true;
+  }
+  try {
+    return sessionStorage.getItem(STANDALONE_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
-function shouldAutoRedirectRootToApp(): boolean {
+function shouldAutoRedirectRootToApp(standalone: boolean): boolean {
   if (window.location.pathname !== '/') return false;
-  if (isStandalonePwa()) return true;
+  if (standalone) return true;
   if (window.location.hash.includes('access_token=')) return true;
 
   const params = new URLSearchParams(window.location.search);
@@ -29,29 +41,78 @@ function normalizeRoute(pathname: string): '/' | '/app' | '/privacy' {
   return '/';
 }
 
+function applyAppViewportLock(locked: boolean): void {
+  document.documentElement.classList.toggle('sb-app-mode', locked);
+}
+
 export default function RootRouter() {
+  const [standalone, setStandalone] = useState<boolean>(() => checkStandaloneContext());
   const [route, setRoute] = useState<'/' | '/app' | '/privacy'>(() => {
-    if (shouldAutoRedirectRootToApp()) {
+    const isPwa = checkStandaloneContext();
+    if (shouldAutoRedirectRootToApp(isPwa)) {
       window.history.replaceState(
         null,
         '',
         '/app' + window.location.search + window.location.hash,
       );
+      applyAppViewportLock(true);
       return '/app';
     }
-    return normalizeRoute(window.location.pathname);
+    const initial = normalizeRoute(window.location.pathname);
+    applyAppViewportLock(initial === '/app');
+    return initial;
   });
+
+  // Verrouille synchro html/body avant peinture pour empêcher tout saut de footer au rechargement
+  useLayoutEffect(() => {
+    applyAppViewportLock(route === '/app');
+  }, [route]);
 
   const navigate = useCallback((to: string) => {
     const nextRoute = normalizeRoute(to);
+    applyAppViewportLock(nextRoute === '/app');
     window.history.pushState(null, '', to);
     setRoute(nextRoute);
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    if (nextRoute !== '/app') {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, []);
+
+  // Si Android évalue `(display-mode: standalone)` juste après le premier cycle de reload,
+  // bascule automatiquement dans `/app` et désactive tout retour accidentel vers la Landing Page.
+  useEffect(() => {
+    const mq = window.matchMedia('(display-mode: standalone)');
+    const syncStandalone = () => {
+      if (checkStandaloneContext()) {
+        setStandalone(true);
+        if (window.location.pathname === '/') {
+          window.history.replaceState(
+            null,
+            '',
+            '/app' + window.location.search + window.location.hash,
+          );
+          applyAppViewportLock(true);
+          setRoute('/app');
+        }
+      }
+    };
+    syncStandalone();
+    mq.addEventListener?.('change', syncStandalone);
+    return () => mq.removeEventListener?.('change', syncStandalone);
   }, []);
 
   useEffect(() => {
     const onPopState = () => {
-      setRoute(normalizeRoute(window.location.pathname));
+      const isPwa = checkStandaloneContext();
+      if (isPwa && window.location.pathname === '/') {
+        window.history.replaceState(null, '', '/app');
+        applyAppViewportLock(true);
+        setRoute('/app');
+        return;
+      }
+      const next = normalizeRoute(window.location.pathname);
+      applyAppViewportLock(next === '/app');
+      setRoute(next);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -68,7 +129,8 @@ export default function RootRouter() {
   }, [route]);
 
   if (route === '/app') {
-    return <App onNavigateHome={() => navigate('/')} />;
+    // En mode PWA téléchargée/installée, on ne propose jamais de quitter l'app vers la Landing Page
+    return <App onNavigateHome={standalone ? undefined : () => navigate('/')} />;
   }
   if (route === '/privacy') {
     return <PrivacyPage onNavigate={navigate} />;

@@ -22,16 +22,25 @@ export function isIosDevice(): boolean {
 }
 
 export function isStandalonePwa(): boolean {
-  return (
+  if (typeof window === 'undefined') return false;
+  const standaloneMedia =
     window.matchMedia('(display-mode: standalone)').matches ||
-    (navigator as Navigator & { standalone?: boolean }).standalone === true
-  );
+    window.matchMedia('(display-mode: fullscreen)').matches ||
+    window.matchMedia('(display-mode: minimal-ui)').matches;
+  const iosStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const androidWebApk = document.referrer.startsWith('android-app://');
+  return standaloneMedia || iosStandalone || androidWebApk;
 }
 
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (!('serviceWorker' in navigator)) return null;
   try {
-    return await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const reg = await navigator.serviceWorker.register('/sw.js', {
+      scope: '/',
+      updateViaCache: 'none',
+    });
+    reg.update().catch(() => {});
+    return reg;
   } catch (err) {
     console.warn('[Remember PWA] Échec enregistrement Service Worker :', err);
     return null;

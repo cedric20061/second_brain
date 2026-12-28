@@ -100,7 +100,7 @@ export default function App({ onNavigateHome }: { onNavigateHome?: () => void } 
     };
     navigator.serviceWorker.addEventListener('message', handler);
     return () => navigator.serviceWorker.removeEventListener('message', handler);
-  }, [showToast, store]);
+  }, [showToast, store.reviewCard]);
 
   if (!store.session) {
     return (
@@ -973,6 +973,14 @@ function SettingsTab({
             </button>
           )}
         </div>
+
+        {pushState?.subscribed && !pushState.isIos && (
+          <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+            Astuce Android : si ton téléphone retarde les alertes écran éteint, vérifie dans{' '}
+            <strong>Paramètres Android → Applications → Remember (et Chrome) → Batterie</strong> que
+            l’activité en arrière-plan est réglée sur <strong>Non restreinte</strong>.
+          </p>
+        )}
       </section>
 
       {/* 2. Plages horaires & quota */}

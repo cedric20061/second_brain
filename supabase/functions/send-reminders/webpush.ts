@@ -219,7 +219,8 @@ export async function buildWebPushRequest(
       'Content-Type': 'application/octet-stream',
       'Content-Length': String(body.byteLength),
       TTL: '86400',
-      Urgency: 'normal',
+      // 'high' => FCM priority="high" (Android Doze) & APNs priority=10 (iOS) pour réveiller le Service Worker en arrière-plan
+      Urgency: 'high',
     },
     body,
   };
