@@ -39,9 +39,9 @@ Your browser history records everything — login pages, tabs opened for 2 secon
 
 ## 📱 3-Minute Setup for Friends & Testers (No Dev Tools Needed)
 
-1. **Install the Chrome Extension**
-   - Unzip the provided `.zip` archive into a permanent folder (do not move or delete it afterward).
-   - Open `chrome://extensions`, enable **Developer mode** (top right), click **"Load unpacked"**, and select the unzipped folder containing `manifest.json`.
+1. **Install the Chrome Extension (2 clicks, automatic updates)**
+   - Open the Chrome Web Store listing: **https://chromewebstore.google.com/detail/second-brain/inedlabanmjagjcnhhbaaeohbhoadnhp** (or visit **https://second-brain-hazel-sigma.vercel.app**).
+   - Click **"Add to Chrome"** → **"Add extension"**.
 2. **Create your account (optional — only needed for mobile sync)**
    - In Chrome, open **⚙ Settings → Compte & Synchronisation Mobile** (or sign up directly from the mobile app).
    - Enter your email and password → **Créer un compte**, then click the confirmation link sent to your email *(each user gets a private, RLS-isolated account)*.

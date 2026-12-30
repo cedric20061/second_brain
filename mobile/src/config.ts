@@ -1,9 +1,11 @@
 // mobile/src/config.ts
 // Configuration publique de la Landing Page & de la PWA Second Brain.
-// Dès que Google valide la fiche Chrome Web Store (Non répertorié / Unlisted),
-// colle le lien ici OU ajoute VITE_CHROME_WEBSTORE_URL dans les variables Vercel :
+export const DEFAULT_CHROME_WEBSTORE_URL =
+  'https://chromewebstore.google.com/detail/second-brain/inedlabanmjagjcnhhbaaeohbhoadnhp';
+
 export const CHROME_WEBSTORE_URL: string =
-  (import.meta.env.VITE_CHROME_WEBSTORE_URL as string | undefined)?.trim() || '';
+  (import.meta.env.VITE_CHROME_WEBSTORE_URL as string | undefined)?.trim() ||
+  DEFAULT_CHROME_WEBSTORE_URL;
 
 export const EXTENSION_VERSION = '3.2.0';
 export const CONTACT_EMAIL = 'cedricguidi735@gmail.com';

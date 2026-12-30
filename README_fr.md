@@ -39,9 +39,9 @@ L’historique Chrome enregistre tout (pages de login, onglets ouverts 2 seconde
 
 ## 📱 Guide rapide Amis / Testeurs (3 minutes, sans outils dév)
 
-1. **Installer l’extension Chrome**
-   - Décompresse l’archive `.zip` fournie dans un dossier permanent (ne pas le supprimer ensuite).
-   - Ouvre `chrome://extensions`, active le **Mode développeur** (en haut à droite), clique sur **« Charger l’extension non empaquetée »** et sélectionne le dossier contenant `manifest.json`.
+1. **Installer l’extension Chrome (2 clics, mises à jour automatiques)**
+   - Ouvre la fiche Chrome Web Store : **https://chromewebstore.google.com/detail/second-brain/inedlabanmjagjcnhhbaaeohbhoadnhp** (ou passe par **https://second-brain-hazel-sigma.vercel.app**).
+   - Clique sur **« Ajouter à Chrome »** → **« Ajouter l’extension »**.
 2. **Créer son compte personnel (optionnel — uniquement pour le mobile)**
    - Dans Chrome, ouvre **⚙ Paramètres → Compte & Synchronisation Mobile** (ou passe directement par l’app mobile).
    - Saisis ton email et un mot de passe → **Créer un compte**, puis clique sur le lien de confirmation reçu par email *(chaque utilisateur possède son propre espace isolé)*.
